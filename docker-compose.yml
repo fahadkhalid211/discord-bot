@@ -2,6 +2,9 @@ services:
   dashboard:
     build: .
     image: discord-mentor-bot:latest
+    # Rebuild on every `docker compose up` (Hostinger deploy). Without this, an existing
+    # image with this tag is reused and new code never goes live.
+    pull_policy: build
     restart: unless-stopped
     env_file:
       - .env
@@ -10,6 +13,7 @@ services:
       PORT: "3000"
       HOSTNAME: "0.0.0.0"
       DATABASE_URL: ${DOCKER_DATABASE_URL:-file:/app/data/mentor.db}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
     ports:
       - "${PORT:-3000}:3000"
     volumes:
@@ -35,6 +39,7 @@ services:
   bot:
     build: .
     image: discord-mentor-bot:latest
+    pull_policy: build
     command: ["npm", "run", "bot:gateway"]
     restart: unless-stopped
     depends_on:
