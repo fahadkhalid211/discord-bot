@@ -16,7 +16,7 @@ Runs on **Groq** (free tier works) and a local **SQLite** file. No vector DB and
 | References course modules | Answers name the module and lesson they came from (e.g. *Module 3: Pricing & Revenue*), using only module names that exist in your knowledge base. |
 | Flags what it can't answer | When confidence is below your threshold, the question goes to the **Review Queue** and an alert is posted in your private review channel. Your answer is posted back to the student's thread and can be saved as an FAQ, so the bot knows it next time. A student clicking **Not helpful** under an answer also sends it for review. |
 | Dashboard | Shows questions per day, most common questions grouped by topic (with examples), modules referenced most, most active members, helpful / not helpful ratings, and recent questions. |
-| Knowledge base you update yourself | Drag and drop files, write notes or FAQs directly, edit any extracted text, and organise content by module. |
+| Knowledge base you update yourself | Drag and drop files, import entire public Google Drive folders (including course videos), write notes or FAQs directly, edit any extracted text, and organise content by module. |
 
 ### Supported content
 
@@ -82,6 +82,20 @@ pm2 start ecosystem.config.js && pm2 save && pm2 startup
 Put the dashboard behind HTTPS with a reverse proxy, for example Caddy (`your-domain { reverse_proxy localhost:3000 }`) or Nginx + Certbot. Back up `mentor.db` regularly, e.g. a daily cron `cp mentor.db backups/mentor-$(date +%F).db`.
 
 Useful commands: `pm2 logs mentor-bot`, `pm2 restart all`. After pulling an update, run `npm ci && npm run build && pm2 restart all`.
+
+### Deploy with Docker / Hostinger Docker Manager
+A `Dockerfile`, `.dockerignore`, and `docker-compose.yml` are included (`dashboard` on port `3000` + `bot` sharing a persistent `mentor_data` volume at `/app/data/mentor.db` with `ffmpeg` installed):
+
+```bash
+cp .env.example .env   # fill in your keys + strong ADMIN_PASSWORD and SESSION_SECRET
+docker compose up -d --build
+```
+
+To copy an existing local `mentor.db` into the Docker volume:
+```bash
+docker compose cp mentor.db dashboard:/app/data/mentor.db
+docker compose restart dashboard bot
+```
 
 ---
 

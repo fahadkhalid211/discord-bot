@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { FileText, FileVideo, FileAudio, FileImage, Presentation, NotebookPen, File, Upload, Trash2, Plus, Pencil, Loader2, AlertCircle, MoreHorizontal } from "lucide-react";
+import { FileText, FileVideo, FileAudio, FileImage, Presentation, NotebookPen, File, Upload, Trash2, Plus, Pencil, Loader2, AlertCircle, MoreHorizontal, FolderDown, RotateCw } from "lucide-react";
 import { api, jsonBody, moduleName, timeAgo, PageHeader, Badge, Empty, Modal, ModuleSelect, cx } from "./ui";
+import DriveImportModal from "./DriveImportModal";
 
 const ACCEPT = ".pdf,.docx,.pptx,.txt,.md,.csv,.html,.png,.jpg,.jpeg,.webp,.gif,.mp3,.wav,.m4a,.ogg,.flac,.aac,.mp4,.mov,.mkv,.webm,.avi,.m4v";
 
@@ -27,6 +28,7 @@ export default function KnowledgeTab({ modules, documents, reload }: { modules: 
   const [dragging, setDragging] = useState(false);
   const [moduleForm, setModuleForm] = useState<any>(null);
   const [noteForm, setNoteForm] = useState<any>(null);
+  const [driveOpen, setDriveOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -88,6 +90,16 @@ export default function KnowledgeTab({ modules, documents, reload }: { modules: 
     reload();
   };
 
+  const retryDrive = async (d: any) => {
+    await api("/api/dashboard/gdrive", jsonBody({ action: "retry", documentId: d.id }));
+    reload();
+  };
+
+  const cancelDriveQueue = async () => {
+    await api("/api/dashboard/gdrive", jsonBody({ action: "cancel" }));
+    reload();
+  };
+
   const openEdit = async (id: string) => {
     const data = await api(`/api/dashboard/documents?id=${id}`);
     setEditing({ ...data.document, module_id: data.document.module_id || "", chunks: data.chunks.map((c: any) => ({ content: c.content, timestamp_info: c.timestamp_info })) });
@@ -114,9 +126,14 @@ export default function KnowledgeTab({ modules, documents, reload }: { modules: 
         title="Knowledge base"
         description="Everything the assistant knows. Upload lessons, write notes, and organise them by module so answers can point students to the right place."
         actions={
-          <button onClick={() => setNoteForm({ title: "", text: "", moduleId: uploadModule })} className="btn-secondary">
-            <NotebookPen className="w-4 h-4" /> Write note
-          </button>
+          <>
+            <button onClick={() => setDriveOpen(true)} className="btn-secondary">
+              <FolderDown className="w-4 h-4" /> Import from Drive
+            </button>
+            <button onClick={() => setNoteForm({ title: "", text: "", moduleId: uploadModule })} className="btn-secondary">
+              <NotebookPen className="w-4 h-4" /> Write note
+            </button>
+          </>
         }
       />
 
@@ -196,7 +213,14 @@ export default function KnowledgeTab({ modules, documents, reload }: { modules: 
         <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line">
           <div>
             <h2 className="section-title">Content</h2>
-            <p className="section-desc">{documents.length} items</p>
+            <p className="section-desc">
+              {documents.length} items
+              {documents.some((d) => d.status === "processing" && String(d.source_url || "").startsWith("gdrive:")) && (
+                <button onClick={cancelDriveQueue} className="ml-2 text-danger hover:underline">
+                  Cancel Drive queue
+                </button>
+              )}
+            </p>
           </div>
           <div className="sm:w-64">
             <ModuleSelect modules={modules} value={filter} onChange={setFilter} allLabel="All modules" />
@@ -225,6 +249,9 @@ export default function KnowledgeTab({ modules, documents, reload }: { modules: 
                   )}
                 </div>
                 <div className="flex items-center shrink-0">
+                  {d.status === "error" && String(d.source_url || "").startsWith("gdrive:") && (
+                    <button onClick={() => retryDrive(d)} className="btn-icon hover:!text-accent" aria-label={`Retry ${d.title}`} title="Retry Drive import"><RotateCw className="w-4 h-4" strokeWidth={1.75} /></button>
+                  )}
                   {d.status === "ready" && (
                     <button onClick={() => openEdit(d.id)} className="btn-icon" aria-label={`Edit ${d.title}`}><Pencil className="w-4 h-4" strokeWidth={1.75} /></button>
                   )}
@@ -363,6 +390,14 @@ export default function KnowledgeTab({ modules, documents, reload }: { modules: 
             </button>
           </div>
         </Modal>
+      )}
+      {driveOpen && (
+        <DriveImportModal
+          modules={modules}
+          defaultModuleId={uploadModule}
+          onClose={() => setDriveOpen(false)}
+          onImported={reload}
+        />
       )}
     </div>
   );

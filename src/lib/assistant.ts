@@ -35,7 +35,7 @@ const GENERIC_CAPS = new Set(
 
 /** Proper nouns (cities, states, names) that make a saved FAQ specific to one case. */
 function faqSpecificTerms(text: string): string[] {
-  const words = text.replace(/^FAQ:\s*/, "").match(/\b[A-Z][a-zA-Z]{2,}\b/g) || [];
+  const words: string[] = text.replace(/^FAQ:\s*/, "").match(/\b[A-Z][a-zA-Z]{2,}\b/g) || [];
   return Array.from(new Set(words.filter((w) => !GENERIC_CAPS.has(w.toLowerCase()))));
 }
 

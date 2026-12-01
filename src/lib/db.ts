@@ -9,6 +9,9 @@ export function getDb(): Client {
     const authToken = process.env.DATABASE_AUTH_TOKEN || undefined;
     // Local SQLite files never need an auth token; passing one is harmless but confusing.
     dbInstance = createClient({ url, authToken: url.startsWith("file:") ? undefined : authToken });
+    if (url.startsWith("file:")) {
+      void dbInstance.execute("PRAGMA busy_timeout = 5000;").catch(() => {});
+    }
   }
   return dbInstance;
 }
@@ -40,6 +43,11 @@ async function addColumnIfMissing(db: Client, table: string, column: string, def
 
 async function runInit() {
   const db = getDb();
+  const url = process.env.DATABASE_URL || "file:./mentor.db";
+  if (url.startsWith("file:")) {
+    await db.execute("PRAGMA journal_mode = WAL;");
+    await db.execute("PRAGMA busy_timeout = 5000;");
+  }
 
   await db.batch(
     [
@@ -107,6 +115,7 @@ async function runInit() {
   await addColumnIfMissing(db, "documents", "status", "TEXT DEFAULT 'ready'"); // processing | ready | error
   await addColumnIfMissing(db, "documents", "error", "TEXT");
   await addColumnIfMissing(db, "documents", "progress", "TEXT");
+  await addColumnIfMissing(db, "documents", "source_url", "TEXT"); // e.g. gdrive:<fileId> for deduplication/retry
   await addColumnIfMissing(db, "questions", "standalone_question", "TEXT"); // follow-up rewritten as full question
   await addColumnIfMissing(db, "questions", "topic", "TEXT"); // short topic label for "common questions"
   await addColumnIfMissing(db, "questions", "intent", "TEXT");

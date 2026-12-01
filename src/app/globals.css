@@ -18,6 +18,8 @@
   --ok: 63 182 139;
   --warn: 217 164 65;
   --danger: 229 88 79;
+  --font-sans: "IBM Plex Sans";
+  --font-mono: "IBM Plex Mono";
   color-scheme: dark;
 }
 

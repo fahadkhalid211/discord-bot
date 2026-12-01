@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
 
   const rows = await db.execute(`
     SELECT d.id, d.module_id, d.title, d.file_type, d.file_name, d.char_count, d.created_at,
-           COALESCE(d.status, 'ready') AS status, d.error, d.progress,
+           COALESCE(d.status, 'ready') AS status, d.error, d.progress, d.source_url,
            m.title AS module_title, m.module_number,
            (SELECT COUNT(*) FROM chunks c WHERE c.document_id = d.id) AS chunk_count
     FROM documents d

@@ -55,34 +55,42 @@ const SEGMENT_SECONDS = 20 * 60; // 20 min of 32kbps mono ≈ 4.8MB — far belo
  * raw file when ffmpeg isn't available and the file is small enough.
  */
 export async function transcribeMediaFile(
-  filePath: string,
+  filePathOrUrl: string,
   fileName: string,
   onProgress?: (msg: string) => void
 ): Promise<TranscriptionResult> {
   const ffmpeg = findFfmpeg();
+  const isUrl = /^https?:\/\//i.test(filePathOrUrl);
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "mentor-media-"));
 
   try {
     let parts: string[] = [];
     try {
       onProgress?.("Extracting audio…");
+      const inputArgs = isUrl
+        ? ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5", "-i", filePathOrUrl]
+        : ["-i", filePathOrUrl];
+
       await run(ffmpeg!, [
         "-hide_banner", "-loglevel", "error", "-y",
-        "-i", filePath,
+        ...inputArgs,
         "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k",
         "-f", "segment", "-segment_time", String(SEGMENT_SECONDS), "-reset_timestamps", "1",
         path.join(workDir, "part_%03d.mp3"),
       ]);
       parts = fs.readdirSync(workDir).filter((f) => f.endsWith(".mp3")).sort().map((f) => path.join(workDir, f));
     } catch (err) {
-      const size = fs.statSync(filePath).size;
+      if (isUrl) {
+        throw new Error(`Streaming audio extraction failed: ${(err as Error).message.slice(0, 200)}`);
+      }
+      const size = fs.statSync(filePathOrUrl).size;
       if (size > GROQ_AUDIO_LIMIT) {
         throw new Error(
           `Could not process audio with ffmpeg (${(err as Error).message.slice(0, 200)}). Files over 24MB need ffmpeg — install it or set FFMPEG_PATH.`
         );
       }
       console.warn("[transcribe] ffmpeg unavailable, sending original file:", (err as Error).message);
-      parts = [filePath];
+      parts = [filePathOrUrl];
     }
 
     const groq = getGroqClient();
@@ -93,7 +101,7 @@ export async function transcribeMediaFile(
     for (let i = 0; i < parts.length; i++) {
       onProgress?.(`Transcribing part ${i + 1} of ${parts.length}…`);
       const offset = parts.length > 1 ? i * SEGMENT_SECONDS : 0;
-      const name = parts[i] === filePath ? fileName : `part_${i}.mp3`;
+      const name = parts[i] === filePathOrUrl ? fileName : `part_${i}.mp3`;
       const file = await toFile(fs.readFileSync(parts[i]), name);
 
       let result: any;

@@ -1,0 +1,15 @@
+node_modules
+.next
+out
+build
+.git
+.gitignore
+.claude
+.env
+.env.*
+!.env.example
+mentor.db
+mentor.db-*
+mentor.backup-*.db
+*.tsbuildinfo
+npm-debug.log*

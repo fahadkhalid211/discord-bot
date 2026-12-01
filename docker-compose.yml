@@ -1,0 +1,57 @@
+services:
+  dashboard:
+    build: .
+    image: discord-mentor-bot:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-file:/app/data/mentor.db}
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - mentor_data:/app/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  bot:
+    build: .
+    image: discord-mentor-bot:latest
+    command: ["npm", "run", "bot:gateway"]
+    restart: unless-stopped
+    depends_on:
+      dashboard:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-file:/app/data/mentor.db}
+    volumes:
+      - mentor_data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  mentor_data:

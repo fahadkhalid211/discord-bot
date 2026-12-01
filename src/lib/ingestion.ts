@@ -216,8 +216,8 @@ async function extractImage(filePath: string, ext: string): Promise<ChunkEntry[]
   return chunkText(content).map((c) => ({ content: c, timestampInfo: "Image" }));
 }
 
-async function extractMedia(filePath: string, fileName: string, onProgress: (m: string) => void): Promise<ChunkEntry[]> {
-  const t = await transcribeMediaFile(filePath, fileName, onProgress);
+export async function extractMedia(filePathOrUrl: string, fileName: string, onProgress: (m: string) => void): Promise<ChunkEntry[]> {
+  const t = await transcribeMediaFile(filePathOrUrl, fileName, onProgress);
   if (!t.fullText.trim()) throw new Error("No speech was detected in this recording.");
 
   // Group transcript segments into ~60-90s passages, each tagged with its time range.
@@ -323,38 +323,58 @@ export async function replaceChunks(documentId: string, moduleId: string | null,
   await bumpKbVersion();
 }
 
-export async function createDocument(params: { moduleId: string | null; title: string; fileName: string; fileType: string; status?: string }) {
+export async function createDocument(params: {
+  moduleId: string | null;
+  title: string;
+  fileName: string;
+  fileType: string;
+  status?: string;
+  sourceUrl?: string | null;
+}) {
   const id = "doc_" + crypto.randomUUID();
   await getDb().execute({
-    sql: "INSERT INTO documents (id, module_id, title, file_type, file_name, status, progress) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    args: [id, params.moduleId, params.title, params.fileType, params.fileName, params.status || "processing", "Queued…"],
+    sql: "INSERT INTO documents (id, module_id, title, file_type, file_name, status, progress, source_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    args: [id, params.moduleId, params.title, params.fileType, params.fileName, params.status || "processing", "Queued…", params.sourceUrl || null],
   });
   return id;
 }
 
-async function setProgress(id: string, progress: string) {
+export async function setDocumentProgress(id: string, progress: string) {
   await getDb().execute({ sql: "UPDATE documents SET progress = ? WHERE id = ?", args: [progress, id] });
+}
+
+export async function setDocumentError(id: string, err: unknown) {
+  await getDb().execute({
+    sql: "UPDATE documents SET status = 'error', progress = NULL, error = ? WHERE id = ?",
+    args: [String((err as any)?.message || err).slice(0, 500), id],
+  });
+}
+
+/** Generate search hints, save chunks, and mark document ready. */
+export async function finalizeDocumentChunks(
+  documentId: string,
+  entries: ChunkEntry[],
+  moduleId: string | null,
+  title: string,
+  progress: (m: string) => void
+) {
+  if (!entries.length) throw new Error("No readable content found in this file.");
+  const hints = process.env.DISABLE_SEARCH_HINTS === "true" ? undefined : await generateSearchHints(entries, title, progress);
+  await replaceChunks(documentId, moduleId, entries, hints);
+  await getDb().execute({ sql: "UPDATE documents SET status = 'ready', progress = NULL, error = NULL WHERE id = ?", args: [documentId] });
 }
 
 /** Background job: extract → AI search hints → store. Deletes the temp file when done. */
 export async function processUploadedFile(documentId: string, tempPath: string, fileName: string, moduleId: string | null, title: string) {
-  const db = getDb();
   try {
-    const progress = (m: string) => void setProgress(documentId, m).catch(() => {});
+    const progress = (m: string) => void setDocumentProgress(documentId, m).catch(() => {});
     progress("Extracting content…");
     const entries = await extractFile(tempPath, fileName, progress);
-    if (!entries.length) throw new Error("No readable content found in this file.");
-
-    const hints = process.env.DISABLE_SEARCH_HINTS === "true" ? undefined : await generateSearchHints(entries, title, progress);
-    await replaceChunks(documentId, moduleId, entries, hints);
-    await db.execute({ sql: "UPDATE documents SET status = 'ready', progress = NULL, error = NULL WHERE id = ?", args: [documentId] });
+    await finalizeDocumentChunks(documentId, entries, moduleId, title, progress);
     console.log(`[ingest] ${fileName}: ${entries.length} sections indexed`);
   } catch (err: any) {
     console.error(`[ingest] ${fileName} failed:`, err);
-    await db.execute({
-      sql: "UPDATE documents SET status = 'error', progress = NULL, error = ? WHERE id = ?",
-      args: [String(err?.message || err).slice(0, 500), documentId],
-    });
+    await setDocumentError(documentId, err);
   } finally {
     fs.rm(tempPath, { force: true }, () => {});
   }
