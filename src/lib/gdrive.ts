@@ -465,6 +465,56 @@ export async function cancelDriveQueue() {
   return { cancelledCount: pending.length };
 }
 
+function parseDriveHtmlError(html: string): { retryUrl?: string; message: string } {
+  const title = (html.match(/<title>([^<]+)<\/title>/i)?.[1] || "").trim();
+  if (/quota exceeded/i.test(title) || /too many users have viewed or downloaded/i.test(html)) {
+    return {
+      message:
+        "Google Drive 24-hour download quota exceeded for this file. Wait up to 24 hours, or copy/download the files with your Google account and upload them (or extracted MP3s) directly.",
+    };
+  }
+  if (/accounts\.google\.com|ServiceLogin/i.test(html)) {
+    return {
+      message: "Google Drive requires sign-in for this file. Set sharing to 'Anyone with the link can view'.",
+    };
+  }
+  // If Google Drive returned a virus-scan confirmation HTML form with confirm/uuid inputs, reconstruct the download URL
+  const action = html.match(/action="(https:\/\/drive\.usercontent\.google\.com\/download[^"]*)"/i)?.[1];
+  const uuid = html.match(/name="uuid"\s+value="([^"]+)"/i)?.[1];
+  const confirm = html.match(/name="confirm"\s+value="([^"]+)"/i)?.[1] || "t";
+  const id = html.match(/name="id"\s+value="([^"]+)"/i)?.[1];
+  if (action && id && uuid) {
+    return {
+      retryUrl: `${action.replace(/&amp;/g, "&")}?id=${encodeURIComponent(id)}&export=download&confirm=${encodeURIComponent(confirm)}&uuid=${encodeURIComponent(uuid)}`,
+      message: "Confirmation required",
+    };
+  }
+  return {
+    message: title
+      ? `Google Drive returned "${title}" instead of the file (it may be restricted or quota-limited).`
+      : "Google Drive returned an HTML warning instead of the file (it may be restricted or quota-limited).",
+  };
+}
+
+async function resolveDownloadUrl(url: string, ext: string): Promise<string> {
+  if (ext === "html" || ext === "htm") return url;
+  const ctrl = new AbortController();
+  const res = await fetch(url, { headers: { "User-Agent": BROWSER_UA }, signal: ctrl.signal });
+  if (!res.ok) {
+    ctrl.abort();
+    throw new Error(`Google Drive download failed (${res.status})`);
+  }
+  const ct = res.headers.get("content-type") || "";
+  if (!ct.includes("text/html")) {
+    ctrl.abort();
+    return url;
+  }
+  const html = await res.text();
+  const parsed = parseDriveHtmlError(html);
+  if (parsed.retryUrl) return parsed.retryUrl;
+  throw new Error(parsed.message);
+}
+
 async function downloadDriveFileToTemp(url: string, ext: string, onProgress: (m: string) => void): Promise<string> {
   const res = await fetch(url, { headers: { "User-Agent": BROWSER_UA } });
   if (!res.ok || !res.body) {
@@ -472,7 +522,12 @@ async function downloadDriveFileToTemp(url: string, ext: string, onProgress: (m:
   }
   const ct = res.headers.get("content-type") || "";
   if (ct.includes("text/html") && ext !== "html" && ext !== "htm") {
-    throw new Error("Google Drive returned an HTML warning instead of the file (it may be restricted or quota-limited).");
+    const html = await res.text();
+    const parsed = parseDriveHtmlError(html);
+    if (parsed.retryUrl) {
+      return downloadDriveFileToTemp(parsed.retryUrl, ext, onProgress);
+    }
+    throw new Error(parsed.message);
   }
 
   const tempPath = path.join(os.tmpdir(), `mentor-gdrive-${crypto.randomUUID()}.${ext}`);
@@ -496,11 +551,12 @@ async function downloadDriveFileToTemp(url: string, ext: string, onProgress: (m:
 
 async function runOneDriveJob(job: DriveImportJob) {
   const progress = (m: string) => void setDocumentProgress(job.documentId, m).catch(() => {});
-  const directUrl = driveDownloadUrl(job.fileId, job.mimeType);
+  const baseUrl = driveDownloadUrl(job.fileId, job.mimeType);
   const isMedia = AUDIO_EXT.includes(job.ext) || VIDEO_EXT.includes(job.ext);
   let tempPath: string | null = null;
 
   try {
+    const directUrl = await resolveDownloadUrl(baseUrl, job.ext);
     let entries;
     if (isMedia) {
       // Stream audio directly out of Google Drive with ffmpeg first to avoid downloading multi-GB video files
