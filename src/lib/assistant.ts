@@ -1,0 +1,258 @@
+import crypto from "crypto";
+import { getDb, initDb, getSetting, DEFAULT_MENTOR_PROMPT } from "./db";
+import { searchKnowledgeBase, moduleLabel } from "./search";
+import { analyzeQuestion, generateMentorshipAnswer, ConversationTurn } from "./groq";
+import { sendMentorReviewAlert, hasAllowedRole } from "./discord";
+
+export interface ProcessQuestionInput {
+  userId: string;
+  userName: string;
+  guildId?: string;
+  channelId: string; // the Q&A channel (parent channel when inside a thread)
+  threadId?: string; // conversation thread, if any
+  memberRoles?: string[]; // undefined = bypass role check (admins / owner)
+  question: string;
+  source?: "message" | "slash" | "playground";
+}
+
+export interface ProcessQuestionOutput {
+  status: "success" | "denied_role" | "denied_channel";
+  message: string;
+  questionId?: string;
+  isFlagged?: boolean;
+  confidenceScore?: number;
+  referencedModules?: string[];
+}
+
+// Capitalised words that are NOT case-specific (product names, question words, etc.).
+const GENERIC_CAPS = new Set(
+  (
+    "FAQ I Im Do Does Did Can Could Should Would Will Is Are Am What When Where Why How Which Who My Our The A An If " +
+    "Airbnb VRBO Booking STR STRs Superhost PriceLabs Wheelhouse Beyond AirDNA Module Guest Guests Host Hosts US USA " +
+    "Student Mentor Yes No Ok Okay Hi Hey Thanks Please Also And Or But"
+  ).split(" ").map((w) => w.toLowerCase())
+);
+
+/** Proper nouns (cities, states, names) that make a saved FAQ specific to one case. */
+function faqSpecificTerms(text: string): string[] {
+  const words = text.replace(/^FAQ:\s*/, "").match(/\b[A-Z][a-zA-Z]{2,}\b/g) || [];
+  return Array.from(new Set(words.filter((w) => !GENERIC_CAPS.has(w.toLowerCase()))));
+}
+
+/** Previous turns of this conversation, from our own DB (works for threads AND /ask). */
+async function loadHistory(input: ProcessQuestionInput): Promise<ConversationTurn[]> {
+  const db = getDb();
+  const res = input.threadId
+    ? await db.execute({
+        sql: `SELECT q.question, q.answer, r.mentor_answer FROM questions q
+              LEFT JOIN mentor_reviews r ON r.question_id = q.id AND r.status = 'resolved'
+              WHERE q.thread_id = ? ORDER BY q.created_at DESC LIMIT 6`,
+        args: [input.threadId],
+      })
+    : await db.execute({
+        // No thread (e.g. /ask in the channel): treat the same user's last 30 minutes as one conversation.
+        sql: `SELECT q.question, q.answer, r.mentor_answer FROM questions q
+              LEFT JOIN mentor_reviews r ON r.question_id = q.id AND r.status = 'resolved'
+              WHERE q.user_id = ? AND q.channel_id = ? AND q.thread_id IS NULL
+                AND q.created_at >= datetime('now', '-30 minutes')
+              ORDER BY q.created_at DESC LIMIT 4`,
+        args: [input.userId, input.channelId],
+      });
+
+  const turns: ConversationTurn[] = [];
+  for (const row of res.rows.slice().reverse()) {
+    turns.push({ role: "user", content: String(row.question) });
+    turns.push({ role: "assistant", content: String(row.mentor_answer || row.answer) });
+  }
+  return turns;
+}
+
+export async function processMentorshipQuestion(input: ProcessQuestionInput): Promise<ProcessQuestionOutput> {
+  await initDb();
+  const db = getDb();
+
+  const allowedChannelId = process.env.DISCORD_QA_CHANNEL_ID;
+  if (allowedChannelId && input.channelId !== allowedChannelId) {
+    return { status: "denied_channel", message: `Questions are answered in <#${allowedChannelId}> — ask there and I'll jump in!` };
+  }
+  if (input.memberRoles && !hasAllowedRole(input.memberRoles, process.env.DISCORD_MENTEE_ROLE_ID)) {
+    return {
+      status: "denied_role",
+      message: "🔒 This channel is for active mentorship members. If you've just joined, ask the team to activate your member role.",
+    };
+  }
+
+  const [history, modulesRes, mentorPrompt, writingSamples, thresholdStr, pastAnswersRes] = await Promise.all([
+    loadHistory(input),
+    db.execute("SELECT module_number, title FROM modules ORDER BY module_number"),
+    getSetting("mentor_prompt", DEFAULT_MENTOR_PROMPT),
+    getSetting("writing_samples", ""),
+    getSetting("confidence_threshold", "0.70"),
+    db.execute(
+      `SELECT mentor_answer FROM mentor_reviews WHERE status = 'resolved' AND length(mentor_answer) > 40
+       ORDER BY updated_at DESC LIMIT 3`
+    ),
+  ]);
+
+  const moduleTitles = modulesRes.rows.map((r) =>
+    moduleLabel({ module_number: r.module_number === null ? null : Number(r.module_number), module_title: String(r.title) })!
+  );
+
+  // 1. Understand the question (resolve follow-ups, intent, semantic search queries)
+  const analysis = await analyzeQuestion({ question: input.question, history, moduleTitles });
+
+  // 2. Retrieve course material
+  const retrieved =
+    analysis.intent === "small_talk"
+      ? []
+      : await searchKnowledgeBase([input.question, analysis.standalone_question, ...analysis.search_queries], 6);
+
+  // Saved FAQ answers are tied to one student's case. Drop any FAQ about a specific
+  // place/name the student never mentioned, so e.g. a Miami licensing answer is never
+  // shown to the model (or compared against) when someone asks about Austin.
+  const conversationText = [input.question, analysis.standalone_question, ...history.map((h) => h.content)].join(" ").toLowerCase();
+  const results = retrieved.filter((r) => {
+    if (!r.document_title.startsWith("FAQ:")) return true;
+    const specifics = faqSpecificTerms(r.document_title + " " + (r.content.match(/^Student question:(.*)$/m)?.[1] || ""));
+    return specifics.every((t) => conversationText.includes(t.toLowerCase()));
+  });
+
+  const sources = results.map((r) => {
+    const mod = moduleLabel(r);
+    const isFaq = r.document_title.startsWith("FAQ:");
+    const where = isFaq
+      ? `Mentor's verified FAQ answer${mod ? ` (${mod})` : ""} — authoritative ONLY for the exact situation it describes (same city/case). Never mention it, its city or that another student asked; don't call it a course section`
+      : [mod, r.document_title].filter(Boolean).join(" — ");
+    return {
+      label: `${where || "General material"}${r.timestamp_info ? ` (timestamp ${r.timestamp_info})` : ""}`,
+      module_label: mod,
+      content: r.content,
+    };
+  });
+
+  // 3. Answer in the mentor's voice
+  const result = await generateMentorshipAnswer({
+    question: input.question,
+    standaloneQuestion: analysis.standalone_question,
+    intent: analysis.intent,
+    sources,
+    conversationHistory: history,
+    mentorPrompt,
+    writingSamples,
+    pastMentorAnswers: pastAnswersRes.rows.map((r) => String(r.mentor_answer)),
+    confidenceThreshold: parseFloat(thresholdStr) || 0.7,
+    studentName: input.userName,
+  });
+
+  // 4. Record
+  const questionId = "q_" + crypto.randomUUID();
+  await db.execute({
+    sql: `INSERT INTO questions (id, user_id, user_name, channel_id, thread_id, question, answer, confidence_score,
+            is_flagged, flag_reason, referenced_modules, standalone_question, topic, intent, source)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      questionId,
+      input.userId,
+      input.userName,
+      input.channelId,
+      input.threadId || null,
+      input.question,
+      result.answer,
+      result.confidence_score,
+      result.is_flagged ? 1 : 0,
+      result.flag_reason || null,
+      JSON.stringify(result.referenced_modules),
+      analysis.standalone_question,
+      analysis.topic,
+      analysis.intent,
+      input.source || "message",
+    ],
+  });
+
+  // 5. Flag for mentor review
+  if (result.is_flagged) {
+    await db.execute({
+      sql: `INSERT INTO mentor_reviews (id, question_id, mentor_notes, status) VALUES (?, ?, ?, 'pending')`,
+      args: ["rev_" + crypto.randomUUID(), questionId, result.flag_reason || "Low confidence"],
+    });
+    const reviewChannelId = process.env.DISCORD_REVIEW_CHANNEL_ID;
+    const botToken = process.env.DISCORD_BOT_TOKEN;
+    if (reviewChannelId && botToken && input.source !== "playground") {
+      const guildId = input.guildId || process.env.DISCORD_GUILD_ID;
+      await sendMentorReviewAlert({
+        botToken,
+        reviewChannelId,
+        question:
+          analysis.standalone_question !== input.question
+            ? `${input.question}\n*(interpreted as: ${analysis.standalone_question})*`
+            : input.question,
+        menteeName: input.userName,
+        reason: result.flag_reason,
+        confidenceScore: result.confidence_score,
+        answerSummary: result.answer,
+        jumpUrl: guildId ? `https://discord.com/channels/${guildId}/${input.threadId || input.channelId}` : undefined,
+        dashboardUrl: process.env.DASHBOARD_URL ? `${process.env.DASHBOARD_URL.replace(/\/$/, "")}/?tab=flagged` : undefined,
+      }).catch((e) => console.error("Review alert failed:", e));
+    }
+  }
+
+  let message = result.answer;
+  if (result.referenced_modules.length) {
+    message += `\n\n-# 📚 ${result.referenced_modules.join(" • ")}`;
+  }
+
+  return {
+    status: "success",
+    message,
+    questionId,
+    isFlagged: result.is_flagged,
+    confidenceScore: result.confidence_score,
+    referencedModules: result.referenced_modules,
+  };
+}
+
+/** Link the Discord message the bot sent to the question (used for older reaction-based ratings). */
+export async function attachBotMessage(questionId: string, messageId: string) {
+  await getDb().execute({ sql: "UPDATE questions SET bot_message_id = ? WHERE id = ?", args: [messageId, questionId] });
+}
+
+export type FeedbackResult =
+  | { status: "not_found" }
+  | { status: "not_asker" }
+  | { status: "recorded"; flaggedNow: boolean; previous: number | null };
+
+/**
+ * Record a Helpful / Not helpful rating. Only the student who asked can rate.
+ * Looked up by question id (buttons) or by the bot's message id (legacy reactions).
+ */
+export async function recordFeedback(
+  ref: { questionId?: string; botMessageId?: string },
+  userId: string,
+  value: 1 | -1
+): Promise<FeedbackResult> {
+  await initDb();
+  const db = getDb();
+  const q = ref.questionId
+    ? await db.execute({ sql: "SELECT id, user_id, is_flagged, feedback FROM questions WHERE id = ?", args: [ref.questionId] })
+    : await db.execute({ sql: "SELECT id, user_id, is_flagged, feedback FROM questions WHERE bot_message_id = ?", args: [ref.botMessageId || ""] });
+  if (!q.rows.length) return { status: "not_found" };
+  if (String(q.rows[0].user_id) !== userId) return { status: "not_asker" };
+  const id = String(q.rows[0].id);
+  const previous = q.rows[0].feedback === null ? null : Number(q.rows[0].feedback);
+  await db.execute({ sql: "UPDATE questions SET feedback = ? WHERE id = ?", args: [value, id] });
+  // A 👎 on an un-flagged answer sends it to the review queue.
+  if (value === -1 && Number(q.rows[0].is_flagged) !== 1) {
+    await db.batch(
+      [
+        { sql: "UPDATE questions SET is_flagged = 1, flag_reason = 'Student marked answer as not helpful' WHERE id = ?", args: [id] },
+        {
+          sql: "INSERT INTO mentor_reviews (id, question_id, mentor_notes, status) VALUES (?, ?, 'Student marked answer as not helpful', 'pending')",
+          args: ["rev_" + crypto.randomUUID(), id],
+        },
+      ],
+      "write"
+    );
+    return { status: "recorded", flaggedNow: true, previous };
+  }
+  return { status: "recorded", flaggedNow: false, previous };
+}

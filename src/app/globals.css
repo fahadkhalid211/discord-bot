@@ -1,0 +1,87 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Graphite dark theme. Values are RGB triplets so Tailwind opacity modifiers work (bg-accent/10). */
+:root {
+  --bg: 12 13 15;
+  --surface: 19 20 24;
+  --raised: 26 28 33;
+  --hover: 32 35 42;
+  --line: 37 40 47;
+  --line-strong: 51 55 63;
+  --fg: 232 233 236;
+  --muted: 161 166 176;
+  --subtle: 108 113 124;
+  --accent: 91 140 255;
+  --accent-hover: 117 159 255;
+  --ok: 63 182 139;
+  --warn: 217 164 65;
+  --danger: 229 88 79;
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: rgb(var(--bg));
+  color: rgb(var(--fg));
+}
+
+body {
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgb(var(--accent) / 0.35);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--line-strong)) transparent;
+}
+
+input[type="checkbox"] {
+  accent-color: rgb(var(--accent));
+}
+
+input[type="range"] {
+  accent-color: rgb(var(--accent));
+}
+
+@layer components {
+  .card {
+    @apply bg-surface border border-line rounded-lg;
+  }
+  .field {
+    @apply w-full bg-bg border border-line rounded-md px-3 py-2 text-sm text-fg placeholder:text-subtle
+      focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 transition-colors;
+  }
+  .label {
+    @apply block text-xs font-medium text-muted mb-1.5;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-md text-sm font-medium transition-colors
+      disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40;
+  }
+  .btn-primary {
+    @apply btn bg-accent text-white hover:bg-accent-hover;
+  }
+  .btn-secondary {
+    @apply btn bg-raised text-fg border border-line hover:bg-hover;
+  }
+  .btn-ghost {
+    @apply btn text-muted hover:text-fg hover:bg-hover;
+  }
+  .btn-icon {
+    @apply inline-flex items-center justify-center w-8 h-8 rounded-md text-muted hover:text-fg hover:bg-hover transition-colors;
+  }
+  .section-title {
+    @apply text-sm font-semibold text-fg;
+  }
+  .section-desc {
+    @apply text-xs text-subtle mt-0.5;
+  }
+}

@@ -1,0 +1,26 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# local env files
+.env
+.env*.local
+
+# local sqlite database
+mentor.db
+mentor.db-*
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# db backups
+mentor.backup-*.db

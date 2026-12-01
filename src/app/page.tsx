@@ -1,0 +1,116 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Menu } from "lucide-react";
+import { api } from "./components/ui";
+import Sidebar, { NAV, type Tab } from "./components/Sidebar";
+import OverviewTab from "./components/OverviewTab";
+import KnowledgeTab from "./components/KnowledgeTab";
+import ReviewTab from "./components/ReviewTab";
+import PlaygroundTab from "./components/PlaygroundTab";
+import SettingsTab from "./components/SettingsTab";
+
+const TABS: Tab[] = ["overview", "knowledge", "flagged", "playground", "settings"];
+
+export default function DashboardPage() {
+  const [tab, setTab] = useState<Tab>("overview");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [days, setDays] = useState(30);
+  const [stats, setStats] = useState<any>(null);
+  const [modules, setModules] = useState<any[]>([]);
+  const [documents, setDocuments] = useState<any[]>([]);
+  const [flagged, setFlagged] = useState<any[]>([]);
+  const [settings, setSettings] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab") as Tab | null;
+    if (t && TABS.includes(t)) setTab(t);
+  }, []);
+
+  const select = (t: Tab) => {
+    setTab(t);
+    setDrawerOpen(false);
+    window.history.replaceState(null, "", t === "overview" ? "/" : `/?tab=${t}`);
+    window.scrollTo({ top: 0 });
+  };
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [s, m, d, f, st] = await Promise.all([
+        api(`/api/dashboard/stats?days=${days}`),
+        api("/api/dashboard/modules"),
+        api("/api/dashboard/documents"),
+        api("/api/dashboard/flagged"),
+        api("/api/dashboard/settings"),
+      ]);
+      setStats(s);
+      setModules(m);
+      setDocuments(d);
+      setFlagged(f);
+      setSettings(st);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
+  }, [days]);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+
+  const logout = async () => {
+    await fetch("/api/auth", { method: "DELETE" });
+    window.location.href = "/login";
+  };
+
+  const currentLabel = NAV.flatMap((g) => g.items).find((i) => i.id === tab)?.label;
+
+  return (
+    <div className="min-h-screen">
+      <Sidebar
+        tab={tab}
+        onSelect={select}
+        pending={stats?.pendingReviews || 0}
+        open={drawerOpen}
+        onClose={closeDrawer}
+        onRefresh={reload}
+        refreshing={loading}
+        onLogout={logout}
+      />
+
+      {/* Mobile top bar */}
+      <header className="lg:hidden sticky top-0 z-40 h-14 px-3 flex items-center gap-2 bg-bg/90 backdrop-blur border-b border-line">
+        <button
+          onClick={() => setDrawerOpen(true)}
+          className="btn-icon"
+          aria-label="Open menu"
+          aria-expanded={drawerOpen}
+          aria-controls="mobile-nav"
+        >
+          <Menu className="w-5 h-5" />
+        </button>
+        <span className="text-sm font-medium">{currentLabel}</span>
+        {!!stats?.pendingReviews && tab !== "flagged" && (
+          <button onClick={() => select("flagged")} className="ml-auto h-6 px-2 rounded bg-warn/15 text-warn text-2xs font-medium">
+            {stats.pendingReviews} to review
+          </button>
+        )}
+      </header>
+
+      <main className="lg:pl-60">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 py-6 lg:py-10">
+          {tab === "overview" && <OverviewTab stats={stats} days={days} setDays={setDays} />}
+          {tab === "knowledge" && <KnowledgeTab modules={modules} documents={documents} reload={reload} />}
+          {tab === "flagged" && <ReviewTab flagged={flagged} modules={modules} reload={reload} />}
+          {tab === "playground" && <PlaygroundTab />}
+          {tab === "settings" && settings && <SettingsTab key={settings.mentor_prompt.length} settings={settings} reload={reload} />}
+        </div>
+      </main>
+    </div>
+  );
+}

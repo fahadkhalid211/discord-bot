@@ -1,0 +1,208 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { X } from "lucide-react";
+
+export async function api<T = any>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  if (res.status === 401) {
+    window.location.href = "/login";
+    throw new Error("Unauthorized");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+export const jsonBody = (body: any, method = "POST"): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export function cx(...c: Array<string | false | null | undefined>) {
+  return c.filter(Boolean).join(" ");
+}
+
+export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: React.ReactNode }) {
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight text-fg">{title}</h1>
+        {description && <p className="text-sm text-muted mt-1 max-w-2xl">{description}</p>}
+      </div>
+      {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
+    </div>
+  );
+}
+
+export function Stat({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: "warn" }) {
+  return (
+    <div className="card p-4">
+      <div className="text-xs font-medium text-muted">{label}</div>
+      <div className={cx("mt-2 text-2xl font-semibold font-mono tabular-nums tracking-tight", tone === "warn" ? "text-warn" : "text-fg")}>{value}</div>
+      {hint && <div className="text-xs text-subtle mt-1">{hint}</div>}
+    </div>
+  );
+}
+
+type BadgeTone = "neutral" | "ok" | "warn" | "danger" | "accent";
+const badgeTones: Record<BadgeTone, string> = {
+  neutral: "bg-raised text-muted border-line",
+  ok: "bg-ok/10 text-ok border-ok/25",
+  warn: "bg-warn/10 text-warn border-warn/25",
+  danger: "bg-danger/10 text-danger border-danger/25",
+  accent: "bg-accent/10 text-accent border-accent/25",
+};
+
+export function Badge({ tone = "neutral", children, className }: { tone?: BadgeTone; children: React.ReactNode; className?: string }) {
+  return (
+    <span className={cx("inline-flex items-center gap-1 h-5 px-1.5 rounded border text-2xs font-medium whitespace-nowrap", badgeTones[tone], className)}>
+      {children}
+    </span>
+  );
+}
+
+export function ConfidenceBadge({ score, flagged }: { score: number; flagged: boolean }) {
+  return <Badge tone={flagged ? "warn" : "ok"}>{flagged ? "Flagged" : "Answered"} · {Math.round(score * 100)}%</Badge>;
+}
+
+export function Empty({ title, children }: { title?: string; children?: React.ReactNode }) {
+  return (
+    <div className="py-10 px-4 text-center">
+      {title && <div className="text-sm font-medium text-fg">{title}</div>}
+      {children && <div className="text-xs text-subtle mt-1 max-w-sm mx-auto">{children}</div>}
+    </div>
+  );
+}
+
+export function Modal({ title, subtitle, onClose, children, footer, wide }: { title: string; subtitle?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4">
+      <div className="absolute inset-0 bg-black/60" onClick={onClose} />
+      <div role="dialog" aria-modal="true" className={cx("relative w-full bg-surface border border-line rounded-t-xl sm:rounded-lg shadow-2xl max-h-[92vh] flex flex-col", wide ? "sm:max-w-3xl" : "sm:max-w-xl")}>
+        <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-line">
+          <div>
+            <h2 className="text-sm font-semibold">{title}</h2>
+            {subtitle && <p className="text-xs text-subtle mt-0.5">{subtitle}</p>}
+          </div>
+          <button onClick={onClose} className="btn-icon -mr-1.5 -mt-1" aria-label="Close">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="overflow-y-auto flex-1">{children}</div>
+        {footer && <div className="px-5 py-3 border-t border-line flex justify-end gap-2">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** Single-series daily bar chart with per-bar hover tooltip. */
+export function DailyChart({ data }: { data: Array<{ day: string; questions: number; flagged: number }> }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const [W, setW] = useState(720);
+  const wrapRef = React.useRef<HTMLDivElement>(null);
+  // Draw at the container's real pixel width so text and bars stay crisp at any screen size.
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => setW(Math.max(280, Math.round(entry.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const max = Math.max(1, ...data.map((d) => d.questions));
+  const H = 180;
+  const pad = { l: 30, r: 6, t: 10, b: 24 };
+  const innerW = W - pad.l - pad.r;
+  const innerH = H - pad.t - pad.b;
+  const slot = innerW / data.length;
+  const barW = Math.max(2, slot - 2);
+  const ticks = Array.from(new Set([0, Math.round(max / 2), max]));
+  const fmt = (d: string, o: Intl.DateTimeFormatOptions) => new Date(d + "T00:00:00").toLocaleDateString(undefined, o);
+
+  return (
+    <div className="relative" ref={wrapRef}>
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block w-full" role="img" aria-label="Questions per day">
+        {ticks.map((t) => {
+          const y = pad.t + innerH - (t / max) * innerH;
+          return (
+            <g key={t}>
+              <line x1={pad.l} x2={W - pad.r} y1={y} y2={y} stroke="rgb(var(--line))" strokeWidth={1} />
+              <text x={pad.l - 8} y={y + 3.5} textAnchor="end" fontSize={10} fill="rgb(var(--subtle))" fontFamily="var(--font-mono)">{t}</text>
+            </g>
+          );
+        })}
+        {data.map((d, i) => {
+          const h = (d.questions / max) * innerH;
+          const x = pad.l + i * slot + 1;
+          const y = pad.t + innerH - h;
+          const r = Math.min(3, barW / 2, h);
+          return (
+            <g key={d.day} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
+              <rect x={pad.l + i * slot} y={pad.t} width={slot} height={innerH} fill="transparent" />
+              {h > 0 && (
+                <path
+                  d={`M${x},${pad.t + innerH} V${y + r} Q${x},${y} ${x + r},${y} H${x + barW - r} Q${x + barW},${y} ${x + barW},${y + r} V${pad.t + innerH} Z`}
+                  fill={hover === i ? "rgb(var(--accent-hover))" : "rgb(var(--accent))"}
+                />
+              )}
+            </g>
+          );
+        })}
+        {[0, Math.floor((data.length - 1) / 2), data.length - 1].map((i) =>
+          data[i] ? (
+            <text key={i} x={pad.l + i * slot + slot / 2} y={H - 6} textAnchor={i === 0 ? "start" : i === data.length - 1 ? "end" : "middle"} fontSize={10} fill="rgb(var(--subtle))">
+              {fmt(data[i].day, { month: "short", day: "numeric" })}
+            </text>
+          ) : null
+        )}
+      </svg>
+      {hover !== null && data[hover] && (
+        <div
+          className="absolute top-0 pointer-events-none bg-raised border border-line-strong rounded-md px-2.5 py-1.5 text-xs shadow-xl"
+          style={{ left: `${Math.min(88, Math.max(8, ((pad.l + hover * slot + slot / 2) / W) * 100))}%`, transform: "translateX(-50%)" }}
+        >
+          <div className="text-subtle">{fmt(data[hover].day, { weekday: "short", month: "short", day: "numeric" })}</div>
+          <div className="text-fg font-medium"><span className="font-mono">{data[hover].questions}</span> questions</div>
+          {data[hover].flagged > 0 && <div className="text-muted"><span className="font-mono">{data[hover].flagged}</span> flagged</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function timeAgo(dateStr: string) {
+  const d = new Date(dateStr.includes("T") || dateStr.endsWith("Z") ? dateStr : dateStr.replace(" ", "T") + "Z");
+  const s = (Date.now() - d.getTime()) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  if (s < 86400 * 7) return `${Math.floor(s / 86400)}d ago`;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+export function moduleName(m: { module_number?: any; title: string }) {
+  return m.module_number !== null && m.module_number !== undefined && m.module_number !== "" && !/^module\s*\d+/i.test(m.title)
+    ? `Module ${m.module_number}: ${m.title}`
+    : m.title;
+}
+
+export function ModuleSelect({ modules, value, onChange, allLabel }: { modules: any[]; value: string; onChange: (v: string) => void; allLabel?: string }) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className="field">
+      {allLabel && <option value="all">{allLabel}</option>}
+      {allLabel ? <option value="none">General (no module)</option> : <option value="">General (no module)</option>}
+      {modules.map((m) => (
+        <option key={m.id} value={m.id}>{moduleName(m)}</option>
+      ))}
+    </select>
+  );
+}
