@@ -310,6 +310,14 @@ export async function generateSearchHints(entries: ChunkEntry[], docTitle: strin
 
 export async function replaceChunks(documentId: string, moduleId: string | null, entries: ChunkEntry[], hints?: string[]) {
   const db = getDb();
+  // Long imports can outlive their module or document (deleted or reset meanwhile).
+  // Re-check both so we never write a dangling foreign key.
+  const doc = await db.execute({ sql: "SELECT id FROM documents WHERE id = ?", args: [documentId] });
+  if (!doc.rows.length) return; // document was removed while processing — nothing to save
+  if (moduleId) {
+    const mod = await db.execute({ sql: "SELECT id FROM modules WHERE id = ?", args: [moduleId] });
+    if (!mod.rows.length) moduleId = null;
+  }
   const stmts: Array<{ sql: string; args: any[] }> = [{ sql: "DELETE FROM chunks WHERE document_id = ?", args: [documentId] }];
   entries.forEach((e, i) => {
     stmts.push({

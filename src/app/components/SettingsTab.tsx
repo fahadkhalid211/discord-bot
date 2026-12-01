@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Check, Minus } from "lucide-react";
 import { api, jsonBody, PageHeader, cx } from "./ui";
+import DangerZone from "./DangerZone";
 
 export default function SettingsTab({ settings, reload }: { settings: any; reload: () => void }) {
   const [prompt, setPrompt] = useState(settings?.mentor_prompt || "");
@@ -86,6 +87,8 @@ export default function SettingsTab({ settings, reload }: { settings: any; reloa
             ))}
           </ul>
         </Section>
+
+        <DangerZone onDone={reload} />
       </div>
     </div>
   );
