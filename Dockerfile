@@ -3,7 +3,13 @@
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+# --ignore-scripts: skip ffmpeg-static's postinstall, which downloads a ~70MB binary from
+# GitHub and can hang for many minutes on a VPS. The image uses apt's ffmpeg instead
+# (FFMPEG_PATH below). esbuild (used by tsx for the bot) is the only script we need.
+# The cache mount keeps npm's download cache between builds, so rebuilds are fast.
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --ignore-scripts --no-audit --no-fund \
+ && npm rebuild esbuild
 
 FROM node:22-bookworm-slim AS builder
 WORKDIR /app
