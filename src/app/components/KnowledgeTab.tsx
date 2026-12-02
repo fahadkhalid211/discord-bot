@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { FileText, FileVideo, FileAudio, FileImage, Presentation, NotebookPen, File, Upload, Trash2, Plus, Pencil, Loader2, AlertCircle, MoreHorizontal, FolderDown, RotateCw } from "lucide-react";
-import { api, jsonBody, moduleName, timeAgo, PageHeader, Badge, Empty, Modal, ModuleSelect, cx } from "./ui";
+import { useEffect, useState } from "react";
+import { FileText, FileVideo, FileAudio, FileImage, Presentation, NotebookPen, File, Trash2, Plus, Pencil, Loader2, AlertCircle, MoreHorizontal, FolderDown, RotateCw } from "lucide-react";
+import { api, jsonBody, moduleName, timeAgo, PageHeader, Badge, Empty, Modal, ModuleSelect, ProgressBar, progressPercent } from "./ui";
 import DriveImportModal from "./DriveImportModal";
+import Uploader from "./Uploader";
 
-const ACCEPT = ".pdf,.docx,.pptx,.txt,.md,.csv,.html,.png,.jpg,.jpeg,.webp,.gif,.mp3,.wav,.m4a,.ogg,.flac,.aac,.mp4,.mov,.mkv,.webm,.avi,.m4v";
 
 const TYPE_LABEL: Record<string, string> = { mentor_faq: "FAQ", note: "Note", md: "Markdown", docx: "Word", pptx: "Slides", pdf: "PDF", video: "Video", audio: "Audio", image: "Image" };
 
@@ -23,14 +23,10 @@ function TypeIcon({ type }: { type: string }) {
 export default function KnowledgeTab({ modules, documents, reload }: { modules: any[]; documents: any[]; reload: () => void }) {
   const [uploadModule, setUploadModule] = useState("");
   const [filter, setFilter] = useState("all");
-  const [uploads, setUploads] = useState<string[]>([]);
-  const [error, setError] = useState("");
-  const [dragging, setDragging] = useState(false);
   const [moduleForm, setModuleForm] = useState<any>(null);
   const [noteForm, setNoteForm] = useState<any>(null);
   const [driveOpen, setDriveOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
 
   // Poll while anything is still processing (videos can take a few minutes).
   const processing = documents.some((d) => d.status === "processing");
@@ -39,24 +35,6 @@ export default function KnowledgeTab({ modules, documents, reload }: { modules: 
     const t = setInterval(reload, 4000);
     return () => clearInterval(t);
   }, [processing, reload]);
-
-  const uploadFiles = async (files: FileList | File[]) => {
-    setError("");
-    for (const file of Array.from(files)) {
-      setUploads((u) => [...u, file.name]);
-      const fd = new FormData();
-      fd.append("file", file);
-      if (uploadModule) fd.append("moduleId", uploadModule);
-      try {
-        await api("/api/dashboard/upload", { method: "POST", body: fd });
-      } catch (e: any) {
-        setError(`${file.name}: ${e.message}`);
-      } finally {
-        setUploads((u) => u.filter((n) => n !== file.name));
-        reload();
-      }
-    }
-  };
 
   const saveModule = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,27 +130,7 @@ export default function KnowledgeTab({ modules, documents, reload }: { modules: 
             </select>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => fileRef.current?.click()}
-          onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => { e.preventDefault(); setDragging(false); uploadFiles(e.dataTransfer.files); }}
-          className={cx(
-            "w-full rounded-md border border-dashed px-4 py-8 flex flex-col items-center text-center transition-colors",
-            dragging ? "border-accent bg-accent/5" : "border-line-strong hover:border-accent/60 hover:bg-raised/50"
-          )}
-        >
-          {uploads.length ? <Loader2 className="w-5 h-5 text-accent animate-spin" /> : <Upload className="w-5 h-5 text-muted" strokeWidth={1.75} />}
-          <span className="mt-2 text-sm text-fg">{uploads.length ? `Uploading ${uploads.join(", ")}` : <>Drop files here or <span className="text-accent">browse</span></>}</span>
-          <span className="mt-1 text-xs text-subtle">PDF, Word, PowerPoint, text, images, video (MP4, MOV, WebM), audio (MP3, WAV, M4A)</span>
-        </button>
-        <input ref={fileRef} type="file" multiple accept={ACCEPT} className="hidden" onChange={(e) => { if (e.target.files) uploadFiles(e.target.files); e.target.value = ""; }} />
-        {error && (
-          <div className="mt-3 flex items-start gap-2 text-sm text-danger">
-            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /> {error}
-          </div>
-        )}
+        <Uploader moduleId={uploadModule} onUploaded={reload} />
       </section>
 
       {/* Modules */}
@@ -242,7 +200,13 @@ export default function KnowledgeTab({ modules, documents, reload }: { modules: 
                     <span>{timeAgo(d.created_at)}</span>
                   </div>
                   {d.status === "processing" && (
-                    <div className="text-xs text-accent flex items-center gap-1.5 mt-1"><Loader2 className="w-3 h-3 animate-spin" /> {d.progress || "Processing"}</div>
+                    <div className="mt-1.5 max-w-md">
+                      <div className="flex items-center justify-between gap-3 text-xs text-accent">
+                        <span className="flex items-center gap-1.5 min-w-0"><Loader2 className="w-3 h-3 animate-spin shrink-0" /> <span className="truncate">{d.progress || "Processing"}</span></span>
+                        {progressPercent(d.progress) !== null && <span className="font-mono shrink-0">{progressPercent(d.progress)}%</span>}
+                      </div>
+                      <ProgressBar value={progressPercent(d.progress)} className="mt-1" />
+                    </div>
                   )}
                   {d.status === "error" && (
                     <div className="text-xs text-danger flex items-start gap-1.5 mt-1"><AlertCircle className="w-3 h-3 mt-0.5 shrink-0" /> {d.error}</div>

@@ -87,3 +87,8 @@ input[type="range"] {
     @apply text-xs text-subtle mt-0.5;
   }
 }
+
+@keyframes indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}

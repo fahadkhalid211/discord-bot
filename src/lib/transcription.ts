@@ -83,6 +83,13 @@ export async function transcribeMediaFile(
       if (isUrl) {
         throw new Error(`Streaming audio extraction failed: ${(err as Error).message.slice(0, 200)}`);
       }
+      const msg = (err as Error).message;
+      // ffmpeg ran but couldn't read the media: the file itself is the problem, not the install.
+      if (/moov atom not found|Invalid data found|could not find codec|does not contain any stream|Output file .* does not contain|End of file/i.test(msg)) {
+        throw new Error(
+          "This file isn't a readable video/audio file — it may be corrupted or only partly uploaded/exported. Re-export it (MP4 or MP3) and upload again."
+        );
+      }
       const size = fs.statSync(filePathOrUrl).size;
       if (size > GROQ_AUDIO_LIMIT) {
         throw new Error(

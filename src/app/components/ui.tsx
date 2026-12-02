@@ -179,6 +179,38 @@ export function DailyChart({ data }: { data: Array<{ day: string; questions: num
   );
 }
 
+/** Thin progress bar. value: 0-100, or null for an indeterminate (unknown length) bar. */
+export function ProgressBar({ value, className }: { value: number | null; className?: string }) {
+  return (
+    <div
+      className={cx("h-1.5 rounded-full bg-raised overflow-hidden", className)}
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={value ?? undefined}
+    >
+      {value === null ? (
+        <div className="h-full w-1/3 rounded-full bg-accent/70 animate-[indeterminate_1.4s_ease-in-out_infinite]" />
+      ) : (
+        <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${value <= 0 ? 0 : Math.max(2, Math.min(100, value))}%` }} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Turn a processing message into a percentage:
+ * "Downloading from Drive (42%)", "Transcribing part 2 of 5", "Indexing for smart search (12/30)".
+ */
+export function progressPercent(progress: string | null | undefined): number | null {
+  if (!progress) return null;
+  const pct = progress.match(/(\d{1,3})\s*%/);
+  if (pct) return Math.min(100, Number(pct[1]));
+  const frac = progress.match(/(\d+)\s*(?:of|\/)\s*(\d+)/i);
+  if (frac && Number(frac[2]) > 0) return Math.round((Number(frac[1]) / Number(frac[2])) * 100);
+  return null;
+}
+
 export function timeAgo(dateStr: string) {
   const d = new Date(dateStr.includes("T") || dateStr.endsWith("Z") ? dateStr : dateStr.replace(" ", "T") + "Z");
   const s = (Date.now() - d.getTime()) / 1000;
