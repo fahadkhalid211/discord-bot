@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { NotebookPen, Trash2, Plus, Pencil, Loader2, AlertCircle, FolderDown, RotateCw } from "lucide-react";
+import { NotebookPen, Trash2, Plus, Pencil, Loader2, AlertCircle } from "lucide-react";
 import { api, jsonBody, moduleName, timeAgo, PageHeader, Empty, Modal, ProgressBar, progressPercent, cx } from "./ui";
 import { sortModules, moduleNumberOf } from "@/lib/moduleOrder";
-import DriveImportModal from "./DriveImportModal";
 import Uploader from "./Uploader";
 
 const TYPE_LABEL: Record<string, string> = { mentor_faq: "FAQ", note: "Note", md: "Markdown", docx: "Word", pptx: "Slides", pdf: "PDF", video: "Video", audio: "Audio", image: "Image" };
@@ -22,7 +21,6 @@ export default function KnowledgeTab({ modules: rawModules, documents, reload }:
   const [selected, setSelected] = useState<Selection>("all");
   const [moduleForm, setModuleForm] = useState<any>(null);
   const [noteForm, setNoteForm] = useState<any>(null);
-  const [driveOpen, setDriveOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
 
   // Keep the selected module in the address bar (?tab=knowledge&module=…) so a refresh keeps it.
@@ -39,16 +37,10 @@ export default function KnowledgeTab({ modules: rawModules, documents, reload }:
   // A module that was deleted (or not loaded yet) falls back to "All content".
   const current = modules.find((m) => m.id === selected) || null;
   const sel: Selection = selected === "all" || selected === "none" || current ? selected : "all";
-  const targetModuleId = current ? current.id : ""; // where uploads/notes/imports go
-  const targetLabel = current ? moduleName(current) : "General (no module)";
+  const targetModuleId = current ? current.id : ""; // where uploads and notes go
+  const targetLabel = current ? moduleName(current) : "General";
 
-  // Poll while anything is still processing (videos can take a few minutes).
-  const processing = documents.some((d) => d.status === "processing");
-  useEffect(() => {
-    if (!processing) return;
-    const t = setInterval(reload, 4000);
-    return () => clearInterval(t);
-  }, [processing, reload]);
+  // (The page polls the documents list while anything is processing, on every tab.)
 
   const counts = useMemo(() => {
     const byModule = new Map<string, number>();
@@ -94,16 +86,6 @@ export default function KnowledgeTab({ modules: rawModules, documents, reload }:
     reload();
   };
 
-  const retryDrive = async (d: any) => {
-    await api("/api/dashboard/gdrive", jsonBody({ action: "retry", documentId: d.id }));
-    reload();
-  };
-
-  const cancelDriveQueue = async () => {
-    await api("/api/dashboard/gdrive", jsonBody({ action: "cancel" }));
-    reload();
-  };
-
   const openEdit = async (id: string) => {
     const data = await api(`/api/dashboard/documents?id=${id}`);
     setEditing({ ...data.document, module_id: data.document.module_id || "", chunks: data.chunks.map((c: any) => ({ content: c.content, timestamp_info: c.timestamp_info })) });
@@ -125,7 +107,6 @@ export default function KnowledgeTab({ modules: rawModules, documents, reload }:
   const shown = documents
     .filter((d) => sel === "all" || (sel === "none" ? !d.module_id : d.module_id === sel))
     .sort((a, b) => String(a.title).localeCompare(String(b.title), undefined, { numeric: true, sensitivity: "base" }));
-  const driveBusy = documents.some((d) => d.status === "processing" && String(d.source_url || "").startsWith("gdrive:"));
 
   const heading = current ? moduleName(current) : sel === "none" ? "General" : "All content";
   const subheading = current
@@ -160,9 +141,6 @@ export default function KnowledgeTab({ modules: rawModules, documents, reload }:
         description={`${documents.length} files · ${modules.length} modules`}
         actions={
           <>
-            <button onClick={() => setDriveOpen(true)} className="btn-secondary">
-              <FolderDown className="w-4 h-4" strokeWidth={1.75} /> Import from Drive
-            </button>
             <button onClick={() => setNoteForm({ title: "", text: "", moduleId: targetModuleId })} className="btn-secondary">
               <NotebookPen className="w-4 h-4" strokeWidth={1.75} /> Write note
             </button>
@@ -226,11 +204,6 @@ export default function KnowledgeTab({ modules: rawModules, documents, reload }:
                 {shown.length} file{shown.length === 1 ? "" : "s"}
                 {current && <> · <span className="font-mono">{current.chunk_count}</span> section{Number(current.chunk_count) === 1 ? "" : "s"}</>}
                 {subheading && <> · {subheading}</>}
-                {driveBusy && (
-                  <button onClick={cancelDriveQueue} className="ml-2 text-danger hover:underline">
-                    Cancel Drive queue
-                  </button>
-                )}
               </p>
             </div>
             {current && (
@@ -240,7 +213,7 @@ export default function KnowledgeTab({ modules: rawModules, documents, reload }:
             )}
           </div>
 
-          <Uploader moduleId={targetModuleId} targetLabel={targetLabel} />
+          <Uploader moduleId={targetModuleId} targetLabel={targetLabel} show={sel === "all" ? "all" : sel === "none" ? "" : sel} />
 
           {shown.length ? (
             <ul className="border-t border-line divide-y divide-line">
@@ -268,9 +241,6 @@ export default function KnowledgeTab({ modules: rawModules, documents, reload }:
                     )}
                   </div>
                   <div className="flex items-center shrink-0 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-within:opacity-100 transition-opacity">
-                    {d.status === "error" && String(d.source_url || "").startsWith("gdrive:") && (
-                      <button onClick={() => retryDrive(d)} className="btn-icon" aria-label={`Retry ${d.title}`} title="Retry Drive import"><RotateCw className="w-4 h-4" strokeWidth={1.75} /></button>
-                    )}
                     {d.status === "ready" && (
                       <button onClick={() => openEdit(d.id)} className="btn-icon" aria-label={`Edit ${d.title}`} title="Edit"><Pencil className="w-4 h-4" strokeWidth={1.75} /></button>
                     )}
@@ -281,7 +251,7 @@ export default function KnowledgeTab({ modules: rawModules, documents, reload }:
             </ul>
           ) : (
             <div className="border-t border-line">
-              <Empty title={current ? `Nothing in ${moduleName(current)} yet` : "No files here"}>Drop files above, import from Drive, or write a note.</Empty>
+              <Empty title={current ? `Nothing in ${moduleName(current)} yet` : "No files here"}>Drop files above or write a note.</Empty>
             </div>
           )}
         </div>
@@ -412,14 +382,6 @@ export default function KnowledgeTab({ modules: rawModules, documents, reload }:
             </button>
           </div>
         </Modal>
-      )}
-      {driveOpen && (
-        <DriveImportModal
-          modules={modules}
-          defaultModuleId={targetModuleId}
-          onClose={() => setDriveOpen(false)}
-          onImported={reload}
-        />
       )}
     </div>
   );

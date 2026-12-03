@@ -14,14 +14,20 @@ export function formatBytes(n: number) {
   return `${(n / 1024 ** 3).toFixed(2)} GB`;
 }
 
-/** Upload drop zone + list. The queue itself lives in uploadStore, so it survives tab switches. */
-export default function Uploader({ moduleId, targetLabel }: { moduleId: string; targetLabel?: string }) {
-  const items = useUploads();
+/**
+ * Upload drop zone + list. The queue itself lives in uploadStore, so it survives tab switches.
+ * `show`: which uploads to list — "all", or one module id ("" = General) so a module only
+ * shows its own uploads.
+ */
+export default function Uploader({ moduleId, targetLabel, show }: { moduleId: string; targetLabel: string; show: "all" | string }) {
+  const allItems = useUploads();
+  const items = show === "all" ? allItems : allItems.filter((i) => i.moduleId === show);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const add = (files: FileList | File[]) => uploads.add(files, moduleId);
-  const { cancel, retry, clearFinished } = uploads;
+  const add = (files: FileList | File[]) => uploads.add(files, moduleId, targetLabel);
+  const { cancel, retry } = uploads;
+  const clearFinished = () => uploads.clearFinished(show === "all" ? undefined : show);
   const { busy } = uploadSummary(items);
 
   const totalBytes = items.reduce((n, i) => n + i.file.size, 0);
@@ -51,7 +57,7 @@ export default function Uploader({ moduleId, targetLabel }: { moduleId: string; 
         <span className="min-w-0 flex-1">
           <span className="block text-[13px] text-fg">
             Drop files or <span className="underline underline-offset-2 decoration-line-strong">browse</span>
-            {targetLabel && <span className="text-muted"> — adds to {targetLabel}</span>}
+            <span className="text-muted"> — adds to {targetLabel}</span>
           </span>
           <span className="block text-xs text-subtle truncate">Video, audio, PDF, Word, PowerPoint, images, text · several GB per file is fine</span>
         </span>
@@ -87,7 +93,10 @@ export default function Uploader({ moduleId, targetLabel }: { moduleId: string; 
                   <div className="flex items-center gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline justify-between gap-3">
-                        <span className="text-sm text-fg truncate">{it.file.name}</span>
+                        <span className="text-sm text-fg truncate">
+                          {it.file.name}
+                          {show === "all" && <span className="text-xs text-subtle"> → {it.moduleLabel}</span>}
+                        </span>
                         <span className="text-xs text-subtle whitespace-nowrap font-mono">
                           {it.status === "uploading" && `${pct}%${it.speed ? ` · ${formatBytes(it.speed)}/s` : ""}`}
                           {it.status === "waiting" && "Waiting"}
@@ -101,7 +110,7 @@ export default function Uploader({ moduleId, targetLabel }: { moduleId: string; 
                       )}
                       {it.status === "done" && (
                         <p className="mt-1 text-xs text-ok flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Uploaded — processing shows in the content list below
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Uploaded to {it.moduleLabel} — processing shows in the list below
                         </p>
                       )}
                       {it.status === "error" && (

@@ -9,13 +9,15 @@ import { useSyncExternalStore } from "react";
 
 const PARALLEL_FILES = 2;
 const CHUNK_RETRIES = 4;
+const DONE_LINGER_MS = 8000;
 
 export type UploadStatus = "waiting" | "uploading" | "finishing" | "done" | "error" | "cancelled";
 
 export interface UploadItem {
   key: string;
   file: File;
-  moduleId: string;
+  moduleId: string; // "" = General (no module)
+  moduleLabel: string; // e.g. "Module 5", shown in the status bar and "All content"
   loaded: number;
   status: UploadStatus;
   error?: string;
@@ -113,6 +115,12 @@ async function uploadOne(item: UploadItem) {
     await postJson({ action: "complete", uploadId });
     patch(key, { status: "done" });
     uploadedListeners.forEach((l) => l());
+    // The file now shows in the content list (processing → ready), so the finished upload row
+    // only lingers briefly instead of piling up.
+    setTimeout(() => {
+      items = items.filter((i) => !(i.key === key && i.status === "done"));
+      emit();
+    }, DONE_LINGER_MS);
   } catch (err: any) {
     if (uploadId) void postJson({ action: "abort", uploadId }).catch(() => {});
     if (err instanceof Cancelled || cancelled.has(key)) patch(key, { status: "cancelled" });
@@ -138,11 +146,12 @@ function schedule() {
 }
 
 export const uploads = {
-  add(files: FileList | File[], moduleId: string) {
+  add(files: FileList | File[], moduleId: string, moduleLabel: string) {
     const next = Array.from(files).map((file) => ({
       key: `${file.name}-${file.size}-${Math.random().toString(36).slice(2)}`,
       file,
       moduleId,
+      moduleLabel,
       loaded: 0,
       status: "waiting" as UploadStatus,
     }));
@@ -161,8 +170,9 @@ export const uploads = {
     cancelled.delete(key);
     patch(key, { status: "waiting", loaded: 0, error: undefined, speed: undefined });
   },
-  clearFinished() {
-    items = items.filter((i) => !["done", "cancelled"].includes(i.status));
+  /** Clear finished/cancelled rows; only those of one module when moduleId is given. */
+  clearFinished(moduleId?: string) {
+    items = items.filter((i) => !(["done", "cancelled"].includes(i.status) && (moduleId === undefined || i.moduleId === moduleId)));
     emit();
   },
   /** Called after each file finishes uploading (e.g. to refresh the documents list). */
@@ -189,12 +199,17 @@ export function useUploads() {
 
 export function uploadSummary(list: UploadItem[]) {
   const active = list.filter((i) => isActive(i.status));
+  const activeModules = Array.from(new Set(active.map((i) => i.moduleLabel)));
   const totalBytes = list.reduce((n, i) => n + i.file.size, 0);
   const totalLoaded = list.reduce((n, i) => n + (i.status === "done" ? i.file.size : i.loaded), 0);
   const activeBytes = active.reduce((n, i) => n + i.file.size, 0);
   const activeLoaded = active.reduce((n, i) => n + i.loaded, 0);
   return {
     busy: active.length > 0,
+    /** Module names receiving uploads right now, e.g. ["Module 5"]. */
+    activeModules,
+    /** The single module id all active uploads go to, or null if mixed/none. */
+    activeModuleId: active.length && active.every((i) => i.moduleId === active[0].moduleId) ? active[0].moduleId : null,
     activeCount: active.length,
     totalBytes,
     totalLoaded,

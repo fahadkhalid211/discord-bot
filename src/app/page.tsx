@@ -10,6 +10,7 @@ import ReviewTab from "./components/ReviewTab";
 import PlaygroundTab from "./components/PlaygroundTab";
 import SettingsTab from "./components/SettingsTab";
 import { uploads } from "./components/uploadStore";
+import StatusBar from "./components/StatusBar";
 
 const TABS: Tab[] = ["overview", "knowledge", "flagged", "playground", "settings"];
 
@@ -66,6 +67,31 @@ export default function DashboardPage() {
   // Refresh the documents list whenever an upload finishes, whichever tab is open.
   useEffect(() => uploads.onUploaded(reload), [reload]);
 
+  // While files are processing, refresh just the documents list so the status bar and the
+  // Knowledge list update on whichever tab is open.
+  const processing = documents.some((d) => d.status === "processing");
+  useEffect(() => {
+    if (!processing) return;
+    const t = setInterval(async () => {
+      try {
+        const d = await api("/api/dashboard/documents");
+        if (Array.isArray(d)) setDocuments(d);
+      } catch {}
+    }, 4000);
+    return () => clearInterval(t);
+  }, [processing]);
+
+  // Status bar click: open the Knowledge tab on that module (null = All content).
+  const [knowledgeKey, setKnowledgeKey] = useState(0);
+  const openUploads = (moduleId: string | null) => {
+    const params = new URLSearchParams({ tab: "knowledge" });
+    if (moduleId !== null) params.set("module", moduleId || "none");
+    setTab("knowledge");
+    setDrawerOpen(false);
+    window.history.replaceState(null, "", `/?${params}`);
+    setKnowledgeKey((k) => k + 1); // remount so it reads the module from the URL
+  };
+
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
 
   const logout = async () => {
@@ -108,9 +134,10 @@ export default function DashboardPage() {
       </header>
 
       <main className="lg:pl-60">
+        <StatusBar documents={documents} onOpen={openUploads} />
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 py-6 lg:py-10">
           {tab === "overview" && <OverviewTab stats={stats} days={days} setDays={setDays} />}
-          {tab === "knowledge" && <KnowledgeTab modules={modules} documents={documents} reload={reload} />}
+          {tab === "knowledge" && <KnowledgeTab key={knowledgeKey} modules={modules} documents={documents} reload={reload} />}
           {tab === "flagged" && <ReviewTab flagged={flagged} modules={modules} reload={reload} />}
           {tab === "playground" && <PlaygroundTab />}
           {tab === "settings" && settings && <SettingsTab key={settings.mentor_prompt.length} settings={settings} reload={reload} />}

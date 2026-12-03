@@ -17,7 +17,7 @@ export function enqueueUploadProcessing(documentId: string, filePath: string, fi
 }
 
 const INTERRUPTED =
-  "Processing was interrupted by a server restart and the file is no longer on the server. Upload it again (Drive imports: use Retry).";
+  "Processing was interrupted by a server restart and the file is no longer on the server. Upload it again.";
 
 /**
  * Run once at server start. The processing queue lives in memory, so a restart (crash or
