@@ -7,8 +7,13 @@ COPY package.json package-lock.json ./
 # GitHub and can hang for many minutes on a VPS. The image uses apt's ffmpeg instead
 # (FFMPEG_PATH below). esbuild (used by tsx for the bot) is the only script we need.
 # The cache mount keeps npm's download cache between builds, so rebuilds are fast.
+# Generous timeouts/retries so a slow link to registry.npmjs.org doesn't abort the build.
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --ignore-scripts --no-audit --no-fund \
+    npm config set fetch-retries 5 \
+ && npm config set fetch-retry-mintimeout 20000 \
+ && npm config set fetch-retry-maxtimeout 120000 \
+ && npm config set fetch-timeout 600000 \
+ && npm ci --ignore-scripts --no-audit --no-fund \
  && npm rebuild esbuild
 
 FROM node:22-bookworm-slim AS builder

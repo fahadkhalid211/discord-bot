@@ -1,6 +1,10 @@
 services:
   dashboard:
-    build: .
+    build:
+      context: .
+      # Use the host's network while building: Docker's build network on some VPSes
+      # makes npm downloads crawl or time out (EIDLETIMEOUT).
+      network: host
     image: discord-mentor-bot:latest
     # Rebuild on every `docker compose up` (Hostinger deploy). Without this, an existing
     # image with this tag is reused and new code never goes live.
@@ -37,9 +41,10 @@ services:
         max-file: "3"
 
   bot:
-    build: .
+    # Same image as the dashboard, built once by the dashboard service above.
+    # (Building it here too ran two npm installs in parallel on the VPS.)
     image: discord-mentor-bot:latest
-    pull_policy: build
+    pull_policy: never
     command: ["npm", "run", "bot:gateway"]
     restart: unless-stopped
     depends_on:
