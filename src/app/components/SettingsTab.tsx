@@ -36,7 +36,7 @@ export default function SettingsTab({ settings, reload }: { settings: any; reloa
     <div>
       <PageHeader
         title="Voice & settings"
-        description="Control how the assistant sounds and when it hands questions to you."
+        description="How the bot sounds, and when it hands questions to you."
         actions={
           <>
             {saved && <span className="text-xs text-ok">Saved</span>}
@@ -45,7 +45,7 @@ export default function SettingsTab({ settings, reload }: { settings: any; reloa
         }
       />
 
-      <div className="space-y-6">
+      <div>
         <Section title="Persona" description="Who the assistant is and how it explains things — your personality, phrases you use, what you never say.">
           <textarea aria-label="Persona" rows={9} value={prompt} onChange={(e) => setPrompt(e.target.value)} className="field font-mono text-[13px] leading-relaxed" />
           <button onClick={() => setPrompt(settings.default_prompt)} className="mt-2 text-xs text-subtle hover:text-fg">Reset to default</button>
@@ -96,7 +96,7 @@ export default function SettingsTab({ settings, reload }: { settings: any; reloa
 
 function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
-    <section className="card p-5 grid grid-cols-1 lg:grid-cols-3 gap-4 lg:gap-8">
+    <section className="py-6 first:pt-0 border-t border-line first:border-t-0 grid grid-cols-1 lg:grid-cols-3 gap-3 lg:gap-8">
       <div>
         <h2 className="section-title">{title}</h2>
         <p className="section-desc leading-relaxed">{description}</p>

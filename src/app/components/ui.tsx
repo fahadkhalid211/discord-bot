@@ -9,8 +9,16 @@ export async function api<T = any>(url: string, init?: RequestInit): Promise<T> 
     window.location.href = "/login";
     throw new Error("Unauthorized");
   }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  // A reply cut off mid-way (server restart, dropped connection) must be an error, not `{}`:
+  // returning `{}` here once crashed the page with "documents.some is not a function".
+  let data: any;
+  try {
+    data = await res.json();
+  } catch {
+    if (!res.ok) throw new Error(`Request failed (${res.status})`);
+    throw new Error("The server's reply was cut off — it may be restarting. Try again in a moment.");
+  }
+  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
   return data;
 }
 
@@ -24,25 +32,30 @@ export function cx(...c: Array<string | false | null | undefined>) {
   return c.filter(Boolean).join(" ");
 }
 
-export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: React.ReactNode }) {
+export function PageHeader({ title, description, actions }: { title: string; description?: React.ReactNode; actions?: React.ReactNode }) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-fg">{title}</h1>
-        {description && <p className="text-sm text-muted mt-1 max-w-2xl">{description}</p>}
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 mb-6 border-b border-line">
+      <div className="min-w-0">
+        <h1 className="text-lg font-semibold tracking-tight text-fg">{title}</h1>
+        {description && <p className="text-[13px] text-subtle mt-0.5">{description}</p>}
       </div>
-      {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
     </div>
   );
 }
 
-export function Stat({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: "warn" }) {
+/** One row of key numbers separated by hairlines (2×2 on small screens). */
+export function StatStrip({ items }: { items: Array<{ label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: "warn" }> }) {
   return (
-    <div className="card p-4">
-      <div className="text-xs font-medium text-muted">{label}</div>
-      <div className={cx("mt-2 text-2xl font-semibold font-mono tabular-nums tracking-tight", tone === "warn" ? "text-warn" : "text-fg")}>{value}</div>
-      {hint && <div className="text-xs text-subtle mt-1">{hint}</div>}
-    </div>
+    <dl className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-line border border-line rounded-md overflow-hidden">
+      {items.map((s) => (
+        <div key={s.label} className="bg-surface px-4 py-3.5">
+          <dt className="text-xs text-subtle">{s.label}</dt>
+          <dd className={cx("mt-1 text-xl font-semibold font-mono tabular-nums tracking-tight", s.tone === "warn" ? "text-warn" : "text-fg")}>{s.value}</dd>
+          {s.hint && <dd className="text-xs text-subtle mt-0.5 truncate">{s.hint}</dd>}
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -57,14 +70,24 @@ const badgeTones: Record<BadgeTone, string> = {
 
 export function Badge({ tone = "neutral", children, className }: { tone?: BadgeTone; children: React.ReactNode; className?: string }) {
   return (
-    <span className={cx("inline-flex items-center gap-1 h-5 px-1.5 rounded border text-2xs font-medium whitespace-nowrap", badgeTones[tone], className)}>
+    <span className={cx("inline-flex items-center gap-1 h-5 px-1.5 rounded border text-2xs whitespace-nowrap", badgeTones[tone], className)}>
       {children}
     </span>
   );
 }
 
+/** Status dot + confidence, e.g. "● 92%". Amber when the question went to the review queue. */
 export function ConfidenceBadge({ score, flagged }: { score: number; flagged: boolean }) {
-  return <Badge tone={flagged ? "warn" : "ok"}>{flagged ? "Flagged" : "Answered"} · {Math.round(score * 100)}%</Badge>;
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted"
+      title={flagged ? "Sent to your review queue" : "Answered without review"}
+    >
+      <span className={cx("w-1.5 h-1.5 rounded-full", flagged ? "bg-warn" : "bg-ok")} aria-hidden />
+      <span className="font-mono tabular-nums">{Math.round(score * 100)}%</span>
+      <span className="sr-only">{flagged ? "flagged for review" : "answered"}</span>
+    </span>
+  );
 }
 
 export function Empty({ title, children }: { title?: string; children?: React.ReactNode }) {
@@ -151,7 +174,7 @@ export function DailyChart({ data }: { data: Array<{ day: string; questions: num
               {h > 0 && (
                 <path
                   d={`M${x},${pad.t + innerH} V${y + r} Q${x},${y} ${x + r},${y} H${x + barW - r} Q${x + barW},${y} ${x + barW},${y + r} V${pad.t + innerH} Z`}
-                  fill={hover === i ? "rgb(var(--accent-hover))" : "rgb(var(--accent))"}
+                  fill={hover === i ? "rgb(var(--fg))" : "rgb(var(--muted) / 0.55)"}
                 />
               )}
             </g>

@@ -36,7 +36,7 @@ export default function DangerZone({ onDone }: { onDone: () => void }) {
   };
 
   return (
-    <section className="card border-danger/30 p-5 grid grid-cols-1 lg:grid-cols-3 gap-4 lg:gap-8">
+    <section className="py-6 border-t border-line grid grid-cols-1 lg:grid-cols-3 gap-3 lg:gap-8">
       <div>
         <h2 className="section-title text-danger">Danger zone</h2>
         <p className="section-desc leading-relaxed">Permanently remove data from the assistant. A copy of the database is saved on the server first.</p>

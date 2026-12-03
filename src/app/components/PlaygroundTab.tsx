@@ -88,7 +88,7 @@ export default function PlaygroundTab() {
     <div>
       <PageHeader
         title="Test bot"
-        description="Ask questions the way a student would. Uses the same pipeline as Discord, including follow-up memory. Test questions are excluded from analytics."
+        description="Ask like a student would. Same answers as Discord; not counted in analytics."
         actions={
           <button
             onClick={() => {

@@ -15,7 +15,7 @@ export function formatBytes(n: number) {
 }
 
 /** Upload drop zone + list. The queue itself lives in uploadStore, so it survives tab switches. */
-export default function Uploader({ moduleId }: { moduleId: string }) {
+export default function Uploader({ moduleId, targetLabel }: { moduleId: string; targetLabel?: string }) {
   const items = useUploads();
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -43,15 +43,18 @@ export default function Uploader({ moduleId }: { moduleId: string }) {
           add(e.dataTransfer.files);
         }}
         className={cx(
-          "w-full rounded-md border border-dashed px-4 py-8 flex flex-col items-center text-center transition-colors",
-          dragging ? "border-accent bg-accent/5" : "border-line-strong hover:border-accent/60 hover:bg-raised/50"
+          "w-full rounded-md border border-dashed px-4 py-3.5 flex items-center gap-3 text-left transition-colors",
+          dragging ? "border-accent bg-accent/5" : "border-line-strong hover:bg-raised/60"
         )}
       >
-        <Upload className="w-5 h-5 text-muted" strokeWidth={1.75} />
-        <span className="mt-2 text-sm text-fg">
-          Drop files here or <span className="text-accent">browse</span>
+        <Upload className="w-4 h-4 text-subtle shrink-0" strokeWidth={1.75} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] text-fg">
+            Drop files or <span className="underline underline-offset-2 decoration-line-strong">browse</span>
+            {targetLabel && <span className="text-muted"> — adds to {targetLabel}</span>}
+          </span>
+          <span className="block text-xs text-subtle truncate">Video, audio, PDF, Word, PowerPoint, images, text · several GB per file is fine</span>
         </span>
-        <span className="mt-1 text-xs text-subtle">Multiple files and large videos (GBs) supported. PDF, Word, PowerPoint, text, images, video, audio.</span>
       </button>
       <input
         ref={fileRef}

@@ -52,7 +52,7 @@ export default function ReviewTab({ flagged, modules, reload }: { flagged: any[]
     <div>
       <PageHeader
         title="Review queue"
-        description="Questions the assistant wasn't confident about, or that a student rated as not helpful. Your answer is posted to the student's thread and can be saved so the assistant knows it next time."
+        description="Questions the bot wasn't sure about, or a student marked not helpful. Your answer goes to their thread."
         actions={
           <div className="inline-flex p-0.5 rounded-md bg-surface border border-line" role="tablist">
             {(

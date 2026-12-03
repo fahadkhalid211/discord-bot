@@ -39,17 +39,9 @@ interface Props {
 
 function Brand() {
   return (
-    <div className="flex items-center gap-2.5">
-      <div className="w-7 h-7 rounded-md bg-accent/15 border border-accent/30 flex items-center justify-center">
-        <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 text-accent" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M2.5 7.2 8 2.5l5.5 4.7V13a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5Z" />
-          <path d="M6.2 13.5V9.6h3.6v3.9" />
-        </svg>
-      </div>
-      <div className="leading-tight">
-        <div className="text-sm font-semibold text-fg">Mentor Console</div>
-        <div className="text-2xs text-subtle">Discord assistant</div>
-      </div>
+    <div className="leading-tight">
+      <div className="text-[13px] font-semibold text-fg tracking-tight">Mentor Console</div>
+      <div className="text-2xs text-subtle">Discord Q&amp;A assistant</div>
     </div>
   );
 }
@@ -67,7 +59,7 @@ function UploadStatus({ tab, onSelect }: { tab: Tab; onSelect: (t: Tab) => void 
       title={tab === "knowledge" ? undefined : "Show uploads"}
     >
       <div className="flex items-center gap-2 text-xs text-fg">
-        <Upload className="w-3.5 h-3.5 text-accent shrink-0" strokeWidth={1.75} />
+        <Upload className="w-3.5 h-3.5 text-muted shrink-0" strokeWidth={1.75} />
         <span className="flex-1">
           Uploading {s.activeCount} file{s.activeCount === 1 ? "" : "s"}
         </span>
@@ -87,7 +79,7 @@ function NavContent({ tab, onSelect, pending, onRefresh, refreshing, onLogout }:
       <nav className="flex-1 px-3 py-4 space-y-6 overflow-y-auto" aria-label="Main">
         {NAV.map((g) => (
           <div key={g.group}>
-            <div className="px-2 mb-1.5 text-2xs font-medium uppercase tracking-wider text-subtle">{g.group}</div>
+            <div className="px-2 mb-1 text-2xs text-subtle">{g.group}</div>
             <ul className="space-y-0.5">
               {g.items.map(({ id, label, icon: Icon }) => {
                 const active = tab === id;
@@ -97,14 +89,14 @@ function NavContent({ tab, onSelect, pending, onRefresh, refreshing, onLogout }:
                       onClick={() => onSelect(id)}
                       aria-current={active ? "page" : undefined}
                       className={cx(
-                        "w-full flex items-center gap-2.5 h-9 px-2 rounded-md text-sm transition-colors",
-                        active ? "bg-hover text-fg font-medium" : "text-muted hover:text-fg hover:bg-raised"
+                        "w-full flex items-center gap-2.5 h-8 px-2 rounded-md text-[13px] transition-colors",
+                        active ? "bg-hover text-fg" : "text-muted hover:text-fg hover:bg-raised"
                       )}
                     >
-                      <Icon className={cx("w-4 h-4 shrink-0", active ? "text-accent" : "text-subtle")} strokeWidth={1.75} />
+                      <Icon className={cx("w-4 h-4 shrink-0", active ? "text-fg" : "text-subtle")} strokeWidth={1.75} />
                       <span className="flex-1 text-left">{label}</span>
                       {id === "flagged" && pending > 0 && (
-                        <span className="min-w-[20px] h-5 px-1.5 rounded bg-warn/15 text-warn text-2xs font-mono font-medium flex items-center justify-center">{pending}</span>
+                        <span className="text-2xs font-mono text-warn tabular-nums">{pending}</span>
                       )}
                     </button>
                   </li>
@@ -116,10 +108,10 @@ function NavContent({ tab, onSelect, pending, onRefresh, refreshing, onLogout }:
       </nav>
       <div className="p-3 border-t border-line space-y-0.5">
         <UploadStatus tab={tab} onSelect={onSelect} />
-        <button onClick={onRefresh} className="w-full flex items-center gap-2.5 h-9 px-2 rounded-md text-sm text-muted hover:text-fg hover:bg-raised">
+        <button onClick={onRefresh} className="w-full flex items-center gap-2.5 h-8 px-2 rounded-md text-[13px] text-muted hover:text-fg hover:bg-raised">
           <RefreshCw className={cx("w-4 h-4 text-subtle", refreshing && "animate-spin")} strokeWidth={1.75} /> Refresh data
         </button>
-        <button onClick={onLogout} className="w-full flex items-center gap-2.5 h-9 px-2 rounded-md text-sm text-muted hover:text-fg hover:bg-raised">
+        <button onClick={onLogout} className="w-full flex items-center gap-2.5 h-8 px-2 rounded-md text-[13px] text-muted hover:text-fg hover:bg-raised">
           <LogOut className="w-4 h-4 text-subtle" strokeWidth={1.75} /> Sign out
         </button>
       </div>

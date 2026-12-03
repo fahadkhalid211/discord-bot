@@ -46,11 +46,12 @@ export default function DashboardPage() {
         api("/api/dashboard/flagged"),
         api("/api/dashboard/settings"),
       ]);
-      setStats(s);
-      setModules(m);
-      setDocuments(d);
-      setFlagged(f);
-      setSettings(st);
+      // Only accept the shapes we expect, so one bad reply can't crash the whole dashboard.
+      if (s && typeof s === "object") setStats(s);
+      if (Array.isArray(m)) setModules(m);
+      if (Array.isArray(d)) setDocuments(d);
+      if (Array.isArray(f)) setFlagged(f);
+      if (st && typeof st === "object") setSettings(st);
     } catch (e) {
       console.error(e);
     } finally {

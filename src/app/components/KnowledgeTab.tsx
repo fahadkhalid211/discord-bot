@@ -1,32 +1,46 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { FileText, FileVideo, FileAudio, FileImage, Presentation, NotebookPen, File, Trash2, Plus, Pencil, Loader2, AlertCircle, MoreHorizontal, FolderDown, RotateCw } from "lucide-react";
-import { api, jsonBody, moduleName, timeAgo, PageHeader, Badge, Empty, Modal, ModuleSelect, ProgressBar, progressPercent } from "./ui";
+import { useEffect, useMemo, useState } from "react";
+import { NotebookPen, Trash2, Plus, Pencil, Loader2, AlertCircle, FolderDown, RotateCw } from "lucide-react";
+import { api, jsonBody, moduleName, timeAgo, PageHeader, Empty, Modal, ProgressBar, progressPercent, cx } from "./ui";
+import { sortModules, moduleNumberOf } from "@/lib/moduleOrder";
 import DriveImportModal from "./DriveImportModal";
 import Uploader from "./Uploader";
 
-
 const TYPE_LABEL: Record<string, string> = { mentor_faq: "FAQ", note: "Note", md: "Markdown", docx: "Word", pptx: "Slides", pdf: "PDF", video: "Video", audio: "Audio", image: "Image" };
 
-function TypeIcon({ type }: { type: string }) {
-  const p = { className: "w-4 h-4 text-muted", strokeWidth: 1.75 };
-  if (type === "video") return <FileVideo {...p} />;
-  if (type === "audio") return <FileAudio {...p} />;
-  if (type === "image") return <FileImage {...p} />;
-  if (type === "pptx") return <Presentation {...p} />;
-  if (type === "note" || type === "mentor_faq") return <NotebookPen {...p} />;
-  if (type === "pdf" || type === "docx") return <FileText {...p} />;
-  return <File {...p} />;
+/** "all" = everything, "none" = files without a module, otherwise a module id. */
+type Selection = string;
+
+function readSelection(): Selection {
+  if (typeof window === "undefined") return "all";
+  return new URLSearchParams(window.location.search).get("module") || "all";
 }
 
-export default function KnowledgeTab({ modules, documents, reload }: { modules: any[]; documents: any[]; reload: () => void }) {
-  const [uploadModule, setUploadModule] = useState("");
-  const [filter, setFilter] = useState("all");
+export default function KnowledgeTab({ modules: rawModules, documents, reload }: { modules: any[]; documents: any[]; reload: () => void }) {
+  const modules = useMemo(() => sortModules(rawModules), [rawModules]);
+  const [selected, setSelected] = useState<Selection>("all");
   const [moduleForm, setModuleForm] = useState<any>(null);
   const [noteForm, setNoteForm] = useState<any>(null);
   const [driveOpen, setDriveOpen] = useState(false);
   const [editing, setEditing] = useState<any>(null);
+
+  // Keep the selected module in the address bar (?tab=knowledge&module=…) so a refresh keeps it.
+  useEffect(() => setSelected(readSelection()), []);
+  const select = (s: Selection) => {
+    setSelected(s);
+    const params = new URLSearchParams(window.location.search);
+    params.set("tab", "knowledge");
+    if (s === "all") params.delete("module");
+    else params.set("module", s);
+    window.history.replaceState(null, "", `/?${params.toString()}`);
+  };
+
+  // A module that was deleted (or not loaded yet) falls back to "All content".
+  const current = modules.find((m) => m.id === selected) || null;
+  const sel: Selection = selected === "all" || selected === "none" || current ? selected : "all";
+  const targetModuleId = current ? current.id : ""; // where uploads/notes/imports go
+  const targetLabel = current ? moduleName(current) : "General (no module)";
 
   // Poll while anything is still processing (videos can take a few minutes).
   const processing = documents.some((d) => d.status === "processing");
@@ -36,10 +50,21 @@ export default function KnowledgeTab({ modules, documents, reload }: { modules: 
     return () => clearInterval(t);
   }, [processing, reload]);
 
+  const counts = useMemo(() => {
+    const byModule = new Map<string, number>();
+    let general = 0;
+    for (const d of documents) {
+      if (d.module_id) byModule.set(d.module_id, (byModule.get(d.module_id) || 0) + 1);
+      else general++;
+    }
+    return { byModule, general };
+  }, [documents]);
+
   const saveModule = async (e: React.FormEvent) => {
     e.preventDefault();
-    await api("/api/dashboard/modules", jsonBody(moduleForm, moduleForm.id ? "PATCH" : "POST"));
+    const res = await api("/api/dashboard/modules", jsonBody(moduleForm, moduleForm.id ? "PATCH" : "POST"));
     setModuleForm(null);
+    if (!moduleForm.id && res?.id) select(res.id); // jump to the module you just created
     reload();
   };
 
@@ -47,6 +72,7 @@ export default function KnowledgeTab({ modules, documents, reload }: { modules: 
     if (!confirm(`Delete "${m.title}"? Its ${m.document_count} file(s) stay in the knowledge base as General.`)) return;
     await api(`/api/dashboard/modules?id=${m.id}`, { method: "DELETE" });
     setModuleForm(null);
+    select("all");
     reload();
   };
 
@@ -96,138 +122,170 @@ export default function KnowledgeTab({ modules, documents, reload }: { modules: 
     setEditing({ ...editing, chunks: n });
   };
 
-  const shown = documents.filter((d) => filter === "all" || (filter === "none" ? !d.module_id : d.module_id === filter));
+  const shown = documents
+    .filter((d) => sel === "all" || (sel === "none" ? !d.module_id : d.module_id === sel))
+    .sort((a, b) => String(a.title).localeCompare(String(b.title), undefined, { numeric: true, sensitivity: "base" }));
+  const driveBusy = documents.some((d) => d.status === "processing" && String(d.source_url || "").startsWith("gdrive:"));
+
+  const heading = current ? moduleName(current) : sel === "none" ? "General" : "All content";
+  const subheading = current
+    ? current.description && current.description !== "Imported from Google Drive"
+      ? current.description
+      : null
+    : sel === "none"
+      ? "Files that aren't in a module"
+      : null;
+
+  const NavRow = ({ id, number, label, count }: { id: Selection; number?: number | null; label: string; count: number }) => (
+    <li>
+      <button
+        onClick={() => select(id)}
+        aria-current={sel === id ? "true" : undefined}
+        className={cx(
+          "w-full flex items-center gap-2 h-8 px-2 rounded-md text-[13px] text-left transition-colors",
+          sel === id ? "bg-hover text-fg" : "text-muted hover:text-fg hover:bg-raised"
+        )}
+      >
+        <span className="w-6 shrink-0 font-mono text-2xs text-subtle tabular-nums">{number ?? ""}</span>
+        <span className="flex-1 truncate">{label}</span>
+        <span className="font-mono text-2xs text-subtle tabular-nums">{count}</span>
+      </button>
+    </li>
+  );
 
   return (
-    <div className="space-y-8">
+    <div>
       <PageHeader
         title="Knowledge base"
-        description="Everything the assistant knows. Upload lessons, write notes, and organise them by module so answers can point students to the right place."
+        description={`${documents.length} files · ${modules.length} modules`}
         actions={
           <>
             <button onClick={() => setDriveOpen(true)} className="btn-secondary">
-              <FolderDown className="w-4 h-4" /> Import from Drive
+              <FolderDown className="w-4 h-4" strokeWidth={1.75} /> Import from Drive
             </button>
-            <button onClick={() => setNoteForm({ title: "", text: "", moduleId: uploadModule })} className="btn-secondary">
-              <NotebookPen className="w-4 h-4" /> Write note
+            <button onClick={() => setNoteForm({ title: "", text: "", moduleId: targetModuleId })} className="btn-secondary">
+              <NotebookPen className="w-4 h-4" strokeWidth={1.75} /> Write note
             </button>
           </>
         }
       />
 
-      {/* Upload */}
-      <section className="card p-5">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-4">
-          <div>
-            <h2 className="section-title">Upload content</h2>
-            <p className="section-desc">Video and audio are transcribed with timestamps, PDFs keep page numbers, images are read with AI vision.</p>
+      <div className="grid grid-cols-1 lg:grid-cols-[232px_minmax(0,1fr)] gap-6 lg:gap-8">
+        {/* Module list (desktop) */}
+        <nav aria-label="Modules" className="hidden lg:block">
+          <div className="sticky top-6 max-h-[calc(100dvh-3rem)] overflow-y-auto -mx-2 px-2">
+            <ul className="space-y-px">
+              <NavRow id="all" label="All content" count={documents.length} />
+              <NavRow id="none" label="General" count={counts.general} />
+            </ul>
+            <div className="flex items-center justify-between mt-5 mb-1 px-2">
+              <span className="text-2xs text-subtle">Modules</span>
+              <button onClick={() => setModuleForm({ title: "", module_number: "", description: "" })} className="text-2xs text-subtle hover:text-fg flex items-center gap-1">
+                <Plus className="w-3 h-3" /> New
+              </button>
+            </div>
+            {modules.length ? (
+              <ul className="space-y-px">
+                {modules.map((m) => (
+                  <NavRow
+                    key={m.id}
+                    id={m.id}
+                    number={moduleNumberOf(m)}
+                    label={/^module\s*\d+$/i.test(m.title) ? m.title : m.title.replace(/^module\s*#?\d+\s*[-–—:.]?\s*/i, "") || m.title}
+                    count={counts.byModule.get(m.id) || 0}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <p className="px-2 py-2 text-xs text-subtle">No modules yet.</p>
+            )}
           </div>
-          <div className="md:w-72">
-            <label className="label" htmlFor="upload-module">Add uploads to</label>
-            <select id="upload-module" value={uploadModule} onChange={(e) => setUploadModule(e.target.value)} className="field">
-              <option value="">General (no module)</option>
-              {modules.map((m) => <option key={m.id} value={m.id}>{moduleName(m)}</option>)}
+        </nav>
+
+        <div className="min-w-0 space-y-5">
+          {/* Module picker (mobile) */}
+          <div className="lg:hidden flex items-center gap-2">
+            <select aria-label="Show module" value={sel} onChange={(e) => select(e.target.value)} className="field">
+              <option value="all">All content ({documents.length})</option>
+              <option value="none">General ({counts.general})</option>
+              {modules.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {moduleName(m)} ({counts.byModule.get(m.id) || 0})
+                </option>
+              ))}
             </select>
+            <button onClick={() => setModuleForm({ title: "", module_number: "", description: "" })} className="btn-secondary shrink-0" aria-label="New module">
+              <Plus className="w-4 h-4" />
+            </button>
           </div>
-        </div>
-        <Uploader moduleId={uploadModule} />
-      </section>
 
-      {/* Modules */}
-      <section>
-        <div className="flex items-end justify-between gap-3 mb-3">
-          <div>
-            <h2 className="section-title">Modules</h2>
-            <p className="section-desc">The assistant uses these names when referencing lessons.</p>
-          </div>
-          <button onClick={() => setModuleForm({ title: "", module_number: "", description: "" })} className="btn-ghost">
-            <Plus className="w-4 h-4" /> New module
-          </button>
-        </div>
-        {modules.length ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {modules.map((m) => (
-              <div key={m.id} className="card p-4 flex flex-col">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="text-sm font-medium text-fg">{moduleName(m)}</div>
-                  <button onClick={() => setModuleForm({ ...m, module_number: m.module_number ?? "" })} className="btn-icon -mr-2 -mt-1.5" aria-label={`Edit ${m.title}`}>
-                    <MoreHorizontal className="w-4 h-4" />
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-[15px] font-semibold text-fg truncate">{heading}</h2>
+              <p className="text-xs text-subtle mt-0.5">
+                {shown.length} file{shown.length === 1 ? "" : "s"}
+                {current && <> · <span className="font-mono">{current.chunk_count}</span> section{Number(current.chunk_count) === 1 ? "" : "s"}</>}
+                {subheading && <> · {subheading}</>}
+                {driveBusy && (
+                  <button onClick={cancelDriveQueue} className="ml-2 text-danger hover:underline">
+                    Cancel Drive queue
                   </button>
-                </div>
-                {m.description && <p className="text-xs text-subtle mt-1 line-clamp-2">{m.description}</p>}
-                <div className="mt-auto pt-3 text-xs text-muted">
-                  <span className="font-mono">{m.document_count}</span> files · <span className="font-mono">{m.chunk_count}</span> sections
-                </div>
-              </div>
-            ))}
+                )}
+              </p>
+            </div>
+            {current && (
+              <button onClick={() => setModuleForm({ ...current, module_number: current.module_number ?? "" })} className="btn-ghost shrink-0">
+                <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} /> Edit module
+              </button>
+            )}
           </div>
-        ) : (
-          <div className="card"><Empty title="No modules yet">Create one per course module so answers can reference them.</Empty></div>
-        )}
-      </section>
 
-      {/* Documents */}
-      <section className="card overflow-hidden">
-        <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-line">
-          <div>
-            <h2 className="section-title">Content</h2>
-            <p className="section-desc">
-              {documents.length} items
-              {documents.some((d) => d.status === "processing" && String(d.source_url || "").startsWith("gdrive:")) && (
-                <button onClick={cancelDriveQueue} className="ml-2 text-danger hover:underline">
-                  Cancel Drive queue
-                </button>
-              )}
-            </p>
-          </div>
-          <div className="sm:w-64">
-            <ModuleSelect modules={modules} value={filter} onChange={setFilter} allLabel="All modules" />
-          </div>
-        </div>
-        {shown.length ? (
-          <ul className="divide-y divide-line">
-            {shown.map((d) => (
-              <li key={d.id} className="px-5 py-3 flex items-center gap-3 hover:bg-raised/40">
-                <div className="w-8 h-8 rounded-md bg-raised border border-line flex items-center justify-center shrink-0">
-                  <TypeIcon type={d.file_type} />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm text-fg truncate">{d.title}</div>
-                  <div className="text-xs text-subtle mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <Badge>{TYPE_LABEL[d.file_type] || d.file_type.toUpperCase()}</Badge>
-                    {d.module_title && <span className="text-muted">{moduleName({ module_number: d.module_number, title: d.module_title })}</span>}
-                    {d.status === "ready" && <span><span className="font-mono">{d.chunk_count}</span> sections</span>}
-                    <span>{timeAgo(d.created_at)}</span>
-                  </div>
-                  {d.status === "processing" && (
-                    <div className="mt-1.5 max-w-md">
-                      <div className="flex items-center justify-between gap-3 text-xs text-accent">
-                        <span className="flex items-center gap-1.5 min-w-0"><Loader2 className="w-3 h-3 animate-spin shrink-0" /> <span className="truncate">{d.progress || "Processing"}</span></span>
-                        {progressPercent(d.progress) !== null && <span className="font-mono shrink-0">{progressPercent(d.progress)}%</span>}
-                      </div>
-                      <ProgressBar value={progressPercent(d.progress)} className="mt-1" />
+          <Uploader moduleId={targetModuleId} targetLabel={targetLabel} />
+
+          {shown.length ? (
+            <ul className="border-t border-line divide-y divide-line">
+              {shown.map((d) => (
+                <li key={d.id} className="group py-2.5 flex items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] text-fg truncate">{d.title}</div>
+                    <div className="text-xs text-subtle mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span>{TYPE_LABEL[d.file_type] || String(d.file_type || "").toUpperCase()}</span>
+                      {sel === "all" && d.module_title && <span className="text-muted">{moduleName({ module_number: d.module_number, title: d.module_title })}</span>}
+                      {d.status === "ready" && <span><span className="font-mono">{d.chunk_count}</span> section{Number(d.chunk_count) === 1 ? "" : "s"}</span>}
+                      <span>{timeAgo(d.created_at)}</span>
                     </div>
-                  )}
-                  {d.status === "error" && (
-                    <div className="text-xs text-danger flex items-start gap-1.5 mt-1"><AlertCircle className="w-3 h-3 mt-0.5 shrink-0" /> {d.error}</div>
-                  )}
-                </div>
-                <div className="flex items-center shrink-0">
-                  {d.status === "error" && String(d.source_url || "").startsWith("gdrive:") && (
-                    <button onClick={() => retryDrive(d)} className="btn-icon hover:!text-accent" aria-label={`Retry ${d.title}`} title="Retry Drive import"><RotateCw className="w-4 h-4" strokeWidth={1.75} /></button>
-                  )}
-                  {d.status === "ready" && (
-                    <button onClick={() => openEdit(d.id)} className="btn-icon" aria-label={`Edit ${d.title}`}><Pencil className="w-4 h-4" strokeWidth={1.75} /></button>
-                  )}
-                  <button onClick={() => deleteDoc(d)} className="btn-icon hover:!text-danger" aria-label={`Delete ${d.title}`}><Trash2 className="w-4 h-4" strokeWidth={1.75} /></button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <Empty title="No content here">Upload course materials above, or write a note.</Empty>
-        )}
-      </section>
+                    {d.status === "processing" && (
+                      <div className="mt-1.5 max-w-md">
+                        <div className="flex items-center justify-between gap-3 text-xs text-muted">
+                          <span className="flex items-center gap-1.5 min-w-0"><Loader2 className="w-3 h-3 animate-spin shrink-0" /> <span className="truncate">{d.progress || "Processing"}</span></span>
+                          {progressPercent(d.progress) !== null && <span className="font-mono shrink-0">{progressPercent(d.progress)}%</span>}
+                        </div>
+                        <ProgressBar value={progressPercent(d.progress)} className="mt-1" />
+                      </div>
+                    )}
+                    {d.status === "error" && (
+                      <div className="text-xs text-danger flex items-start gap-1.5 mt-1"><AlertCircle className="w-3 h-3 mt-0.5 shrink-0" /> {d.error}</div>
+                    )}
+                  </div>
+                  <div className="flex items-center shrink-0 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-within:opacity-100 transition-opacity">
+                    {d.status === "error" && String(d.source_url || "").startsWith("gdrive:") && (
+                      <button onClick={() => retryDrive(d)} className="btn-icon" aria-label={`Retry ${d.title}`} title="Retry Drive import"><RotateCw className="w-4 h-4" strokeWidth={1.75} /></button>
+                    )}
+                    {d.status === "ready" && (
+                      <button onClick={() => openEdit(d.id)} className="btn-icon" aria-label={`Edit ${d.title}`} title="Edit"><Pencil className="w-4 h-4" strokeWidth={1.75} /></button>
+                    )}
+                    <button onClick={() => deleteDoc(d)} className="btn-icon hover:!text-danger" aria-label={`Delete ${d.title}`} title="Delete"><Trash2 className="w-4 h-4" strokeWidth={1.75} /></button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="border-t border-line">
+              <Empty title={current ? `Nothing in ${moduleName(current)} yet` : "No files here"}>Drop files above, import from Drive, or write a note.</Empty>
+            </div>
+          )}
+        </div>
+      </div>
 
       {moduleForm && (
         <Modal
@@ -358,7 +416,7 @@ export default function KnowledgeTab({ modules, documents, reload }: { modules: 
       {driveOpen && (
         <DriveImportModal
           modules={modules}
-          defaultModuleId={uploadModule}
+          defaultModuleId={targetModuleId}
           onClose={() => setDriveOpen(false)}
           onImported={reload}
         />
