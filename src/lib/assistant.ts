@@ -39,19 +39,63 @@ function faqSpecificTerms(text: string): string[] {
   return Array.from(new Set(words.filter((w) => !GENERIC_CAPS.has(w.toLowerCase()))));
 }
 
+function parseIds(v: unknown): string[] | null {
+  if (v === null || v === undefined || v === "") return null;
+  try {
+    const a = JSON.parse(String(v));
+    return Array.isArray(a) ? a.map(String) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Is an earlier answer still safe to reuse? It must not rest on knowledge that has since been
+ * deleted or replaced — otherwise the bot would keep repeating removed content in follow-ups.
+ * - Bot answers: every source document must still exist with unchanged content.
+ * - Mentor answers saved as an FAQ: that FAQ document must still exist.
+ * - Older rows without source tracking: only if nothing was removed after them.
+ */
+async function filterStillValid<T extends { created_at: string; source_ids: string[] | null; faq_document_id: string | null }>(
+  rows: T[]
+): Promise<T[]> {
+  if (!rows.length) return rows;
+  const lastRemoval = await getSetting("kb_last_removal_at", "");
+  const ids = Array.from(
+    new Set(rows.flatMap((r) => [...(r.source_ids || []), ...(r.faq_document_id && r.faq_document_id !== "none" ? [r.faq_document_id] : [])]))
+  );
+  const docs = new Map<string, string | null>(); // id -> content_updated_at
+  if (ids.length) {
+    const res = await getDb().execute({
+      sql: `SELECT id, content_updated_at FROM documents WHERE id IN (${ids.map(() => "?").join(",")})`,
+      args: ids,
+    });
+    for (const d of res.rows) docs.set(String(d.id), d.content_updated_at ? String(d.content_updated_at) : null);
+  }
+  const current = (id: string, since: string) => docs.has(id) && !(docs.get(id) && docs.get(id)! > since);
+
+  return rows.filter((r) => {
+    if (r.faq_document_id && r.faq_document_id !== "none" && !docs.has(r.faq_document_id)) return false;
+    if (r.source_ids) return r.source_ids.every((id) => current(id, r.created_at));
+    if (r.faq_document_id) return true; // mentor answer not saved to the knowledge base, or FAQ still present
+    return !lastRemoval || r.created_at >= lastRemoval;
+  });
+}
+
 /** Previous turns of this conversation, from our own DB (works for threads AND /ask). */
-async function loadHistory(input: ProcessQuestionInput): Promise<ConversationTurn[]> {
+export async function loadHistory(input: ProcessQuestionInput): Promise<ConversationTurn[]> {
   const db = getDb();
+  const cols = `q.question, q.answer, q.created_at, q.source_document_ids, r.mentor_answer, r.faq_document_id`;
   const res = input.threadId
     ? await db.execute({
-        sql: `SELECT q.question, q.answer, r.mentor_answer FROM questions q
+        sql: `SELECT ${cols} FROM questions q
               LEFT JOIN mentor_reviews r ON r.question_id = q.id AND r.status = 'resolved'
               WHERE q.thread_id = ? ORDER BY q.created_at DESC LIMIT 6`,
         args: [input.threadId],
       })
     : await db.execute({
         // No thread (e.g. /ask in the channel): treat the same user's last 30 minutes as one conversation.
-        sql: `SELECT q.question, q.answer, r.mentor_answer FROM questions q
+        sql: `SELECT ${cols} FROM questions q
               LEFT JOIN mentor_reviews r ON r.question_id = q.id AND r.status = 'resolved'
               WHERE q.user_id = ? AND q.channel_id = ? AND q.thread_id IS NULL
                 AND q.created_at >= datetime('now', '-30 minutes')
@@ -59,10 +103,23 @@ async function loadHistory(input: ProcessQuestionInput): Promise<ConversationTur
         args: [input.userId, input.channelId],
       });
 
+  const rows = res.rows.map((row) => {
+    const mentor = row.mentor_answer ? String(row.mentor_answer) : null;
+    return {
+      question: String(row.question),
+      answer: mentor || String(row.answer),
+      created_at: String(row.created_at),
+      // A mentor's reply replaces the bot's answer, so only the mentor's FAQ link matters then.
+      source_ids: mentor ? null : parseIds(row.source_document_ids),
+      faq_document_id: mentor ? (row.faq_document_id ? String(row.faq_document_id) : null) : null,
+    };
+  });
+  const valid = await filterStillValid(rows);
+
   const turns: ConversationTurn[] = [];
-  for (const row of res.rows.slice().reverse()) {
-    turns.push({ role: "user", content: String(row.question) });
-    turns.push({ role: "assistant", content: String(row.mentor_answer || row.answer) });
+  for (const row of valid.slice().reverse()) {
+    turns.push({ role: "user", content: row.question });
+    turns.push({ role: "assistant", content: row.answer });
   }
   return turns;
 }
@@ -89,8 +146,9 @@ export async function processMentorshipQuestion(input: ProcessQuestionInput): Pr
     getSetting("writing_samples", ""),
     getSetting("confidence_threshold", "0.70"),
     db.execute(
-      `SELECT mentor_answer FROM mentor_reviews WHERE status = 'resolved' AND length(mentor_answer) > 40
-       ORDER BY updated_at DESC LIMIT 3`
+      `SELECT mentor_answer, faq_document_id, updated_at FROM mentor_reviews
+       WHERE status = 'resolved' AND length(mentor_answer) > 40
+       ORDER BY updated_at DESC LIMIT 10`
     ),
   ]);
 
@@ -139,7 +197,18 @@ export async function processMentorshipQuestion(input: ProcessQuestionInput): Pr
     conversationHistory: history,
     mentorPrompt,
     writingSamples,
-    pastMentorAnswers: pastAnswersRes.rows.map((r) => String(r.mentor_answer)),
+    pastMentorAnswers: (
+      await filterStillValid(
+        pastAnswersRes.rows.map((r) => ({
+          answer: String(r.mentor_answer),
+          created_at: String(r.updated_at),
+          source_ids: null,
+          faq_document_id: r.faq_document_id ? String(r.faq_document_id) : null,
+        }))
+      )
+    )
+      .slice(0, 3)
+      .map((r) => r.answer),
     confidenceThreshold: parseFloat(thresholdStr) || 0.7,
     studentName: input.userName,
   });
@@ -148,8 +217,8 @@ export async function processMentorshipQuestion(input: ProcessQuestionInput): Pr
   const questionId = "q_" + crypto.randomUUID();
   await db.execute({
     sql: `INSERT INTO questions (id, user_id, user_name, channel_id, thread_id, question, answer, confidence_score,
-            is_flagged, flag_reason, referenced_modules, standalone_question, topic, intent, source)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            is_flagged, flag_reason, referenced_modules, standalone_question, topic, intent, source, source_document_ids)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       questionId,
       input.userId,
@@ -166,6 +235,8 @@ export async function processMentorshipQuestion(input: ProcessQuestionInput): Pr
       analysis.topic,
       analysis.intent,
       input.source || "message",
+      // Every document the model saw for this answer, so it can be forgotten if one is removed.
+      JSON.stringify(Array.from(new Set(results.map((r) => r.document_id)))),
     ],
   });
 

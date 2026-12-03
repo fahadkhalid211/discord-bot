@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb, initDb, bumpKbVersion } from "@/lib/db";
+import { getDb, initDb, markKnowledgeRemoved } from "@/lib/db";
 import { replaceChunks } from "@/lib/ingestion";
 
 export const dynamic = "force-dynamic";
@@ -76,6 +76,6 @@ export async function DELETE(req: NextRequest) {
     ],
     "write"
   );
-  await bumpKbVersion();
+  await markKnowledgeRemoved();
   return NextResponse.json({ success: true });
 }

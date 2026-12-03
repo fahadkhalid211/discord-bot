@@ -76,6 +76,13 @@ export async function POST(req: NextRequest) {
     });
     faqDocumentId = r.documentId;
   }
+  if (newStatus === "resolved") {
+    // Link the answer to its FAQ document: if that FAQ is deleted later, the answer stops being reused.
+    await db.execute({
+      sql: "UPDATE mentor_reviews SET faq_document_id = ? WHERE question_id = ? AND status = 'resolved'",
+      args: [faqDocumentId || "none", questionId],
+    });
+  }
 
   return NextResponse.json({ success: true, posted, faqDocumentId });
 }

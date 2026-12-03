@@ -122,6 +122,11 @@ async function runInit() {
   await addColumnIfMissing(db, "questions", "source", "TEXT"); // message | slash
   await addColumnIfMissing(db, "questions", "feedback", "INTEGER"); // 1 = helpful, -1 = not helpful
   await addColumnIfMissing(db, "questions", "bot_message_id", "TEXT");
+  // Forgetting deleted content: which documents an answer was built from, when a document's
+  // content last changed, and which FAQ document a mentor answer was saved as ('none' = not saved).
+  await addColumnIfMissing(db, "questions", "source_document_ids", "TEXT"); // JSON array
+  await addColumnIfMissing(db, "documents", "content_updated_at", "DATETIME");
+  await addColumnIfMissing(db, "mentor_reviews", "faq_document_id", "TEXT");
 
   await db.batch(
     [
@@ -133,6 +138,9 @@ async function runInit() {
       `INSERT OR IGNORE INTO settings (key, value) VALUES ('confidence_threshold', '0.70');`,
       `INSERT OR IGNORE INTO settings (key, value) VALUES ('writing_samples', '');`,
       `INSERT OR IGNORE INTO settings (key, value) VALUES ('kb_version', '1');`,
+      // Answers recorded before source tracking existed can't be checked, so they're only
+      // reused if nothing was removed after them. Starts "now" on first run to be safe.
+      `INSERT OR IGNORE INTO settings (key, value) VALUES ('kb_last_removal_at', datetime('now'));`,
     ],
     "write"
   );
@@ -159,4 +167,16 @@ export async function bumpKbVersion() {
   await getDb().execute(
     "UPDATE settings SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'kb_version';"
   );
+}
+
+/**
+ * Call when knowledge is deleted or replaced. Earlier bot answers and mentor answers that can't
+ * be traced to still-current documents stop being reused (see assistant.ts), so the bot can't
+ * repeat removed content through conversation history.
+ */
+export async function markKnowledgeRemoved() {
+  await getDb().execute(
+    "INSERT INTO settings (key, value) VALUES ('kb_last_removal_at', datetime('now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value;"
+  );
+  await bumpKbVersion();
 }

@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { NextRequest, NextResponse } from "next/server";
-import { getDb, initDb, bumpKbVersion } from "@/lib/db";
+import { getDb, initDb, markKnowledgeRemoved } from "@/lib/db";
 import { cancelDriveQueue } from "@/lib/gdrive";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
     statements.push("DELETE FROM mentor_reviews", "DELETE FROM questions");
   }
   await db.batch(statements, "write");
-  if (s !== "conversations") await bumpKbVersion();
+  if (s !== "conversations") await markKnowledgeRemoved();
   await db.execute("VACUUM").catch(() => {});
 
   return NextResponse.json({ success: true, scope: s, backup });

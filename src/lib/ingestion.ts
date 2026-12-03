@@ -326,7 +326,11 @@ export async function replaceChunks(documentId: string, moduleId: string | null,
     });
   });
   const chars = entries.reduce((n, e) => n + e.content.length, 0);
-  stmts.push({ sql: "UPDATE documents SET char_count = ?, module_id = ? WHERE id = ?", args: [chars, moduleId, documentId] });
+  // content_updated_at: answers built from the old text of this document stop being reused.
+  stmts.push({
+    sql: "UPDATE documents SET char_count = ?, module_id = ?, content_updated_at = datetime('now') WHERE id = ?",
+    args: [chars, moduleId, documentId],
+  });
   await db.batch(stmts, "write");
   await bumpKbVersion();
 }
