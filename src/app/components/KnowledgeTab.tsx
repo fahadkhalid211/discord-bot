@@ -130,7 +130,7 @@ export default function KnowledgeTab({ modules, documents, reload }: { modules: 
             </select>
           </div>
         </div>
-        <Uploader moduleId={uploadModule} onUploaded={reload} />
+        <Uploader moduleId={uploadModule} />
       </section>
 
       {/* Modules */}

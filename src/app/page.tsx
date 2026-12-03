@@ -9,6 +9,7 @@ import KnowledgeTab from "./components/KnowledgeTab";
 import ReviewTab from "./components/ReviewTab";
 import PlaygroundTab from "./components/PlaygroundTab";
 import SettingsTab from "./components/SettingsTab";
+import { uploads } from "./components/uploadStore";
 
 const TABS: Tab[] = ["overview", "knowledge", "flagged", "playground", "settings"];
 
@@ -60,6 +61,9 @@ export default function DashboardPage() {
   useEffect(() => {
     reload();
   }, [reload]);
+
+  // Refresh the documents list whenever an upload finishes, whichever tab is open.
+  useEffect(() => uploads.onUploaded(reload), [reload]);
 
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
 

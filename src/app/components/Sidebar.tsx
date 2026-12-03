@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect } from "react";
-import { LayoutDashboard, Library, Inbox, MessageSquareText, SlidersHorizontal, LogOut, RefreshCw, X } from "lucide-react";
-import { cx } from "./ui";
+import { LayoutDashboard, Library, Inbox, MessageSquareText, SlidersHorizontal, LogOut, RefreshCw, X, Upload } from "lucide-react";
+import { cx, ProgressBar } from "./ui";
+import { uploadSummary, useUploads } from "./uploadStore";
+import { formatBytes } from "./Uploader";
 
 export type Tab = "overview" | "knowledge" | "flagged" | "playground" | "settings";
 
@@ -52,6 +54,33 @@ function Brand() {
   );
 }
 
+/** Shows uploads in progress from any tab; click to jump to the upload list. */
+function UploadStatus({ tab, onSelect }: { tab: Tab; onSelect: (t: Tab) => void }) {
+  const items = useUploads();
+  const s = uploadSummary(items);
+  if (!s.busy) return null;
+  return (
+    <button
+      onClick={() => onSelect("knowledge")}
+      disabled={tab === "knowledge"}
+      className="w-full text-left mx-0 mb-2 rounded-md border border-line bg-raised/60 px-2.5 py-2 enabled:hover:border-line-strong"
+      title={tab === "knowledge" ? undefined : "Show uploads"}
+    >
+      <div className="flex items-center gap-2 text-xs text-fg">
+        <Upload className="w-3.5 h-3.5 text-accent shrink-0" strokeWidth={1.75} />
+        <span className="flex-1">
+          Uploading {s.activeCount} file{s.activeCount === 1 ? "" : "s"}
+        </span>
+        <span className="font-mono text-subtle">{s.activePercent}%</span>
+      </div>
+      <ProgressBar value={s.activePercent} className="mt-1.5" />
+      <div className="mt-1 text-2xs text-subtle font-mono">
+        {formatBytes(s.activeLoaded)} of {formatBytes(s.activeBytes)}
+      </div>
+    </button>
+  );
+}
+
 function NavContent({ tab, onSelect, pending, onRefresh, refreshing, onLogout }: Omit<Props, "open" | "onClose">) {
   return (
     <div className="flex flex-col h-full">
@@ -86,6 +115,7 @@ function NavContent({ tab, onSelect, pending, onRefresh, refreshing, onLogout }:
         ))}
       </nav>
       <div className="p-3 border-t border-line space-y-0.5">
+        <UploadStatus tab={tab} onSelect={onSelect} />
         <button onClick={onRefresh} className="w-full flex items-center gap-2.5 h-9 px-2 rounded-md text-sm text-muted hover:text-fg hover:bg-raised">
           <RefreshCw className={cx("w-4 h-4 text-subtle", refreshing && "animate-spin")} strokeWidth={1.75} /> Refresh data
         </button>
