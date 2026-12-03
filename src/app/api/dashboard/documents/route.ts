@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, initDb, markKnowledgeRemoved } from "@/lib/db";
 import { replaceChunks } from "@/lib/ingestion";
+import { kickSummaries } from "@/lib/summaries";
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +63,7 @@ export async function PATCH(req: NextRequest) {
     entries.map((e: any) => oldHints.get(e.content) || "")
   );
 
+  kickSummaries(); // content changed: write a fresh summary for overview questions
   return NextResponse.json({ success: true, chunkCount: entries.length });
 }
 

@@ -20,6 +20,9 @@ export async function GET() {
     ...buildInfo(),
     // Booleans only — never expose the values.
     config: { googleDriveApi: !!process.env.GOOGLE_API_KEY, groq: !!process.env.GROQ_API_KEY },
+    // A small uptime means the server restarted recently (crash or out of memory).
+    uptimeSeconds: Math.round(process.uptime()),
+    memoryMB: Math.round(process.memoryUsage().rss / 1024 / 1024),
   };
   try {
     await initDb();

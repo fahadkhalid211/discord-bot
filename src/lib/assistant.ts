@@ -3,6 +3,13 @@ import { getDb, initDb, getSetting, DEFAULT_MENTOR_PROMPT } from "./db";
 import { searchKnowledgeBase, moduleLabel } from "./search";
 import { analyzeQuestion, generateMentorshipAnswer, ConversationTurn } from "./groq";
 import { sendMentorReviewAlert, hasAllowedRole } from "./discord";
+import { buildOverviewSources } from "./overview";
+import { sortModules } from "./moduleOrder";
+
+const WHOLE_COURSE_RE = /\b(others?|the rest|remaining|all (?:the )?modules|every module|each module|whole course|entire course|full course)\b/i;
+
+/** Characters of lesson summaries sent for an overview answer (~4k tokens; fits Groq free-tier limits). */
+const OVERVIEW_BUDGET_CHARS = 16000;
 
 export interface ProcessQuestionInput {
   userId: string;
@@ -141,7 +148,7 @@ export async function processMentorshipQuestion(input: ProcessQuestionInput): Pr
 
   const [history, modulesRes, mentorPrompt, writingSamples, thresholdStr, pastAnswersRes] = await Promise.all([
     loadHistory(input),
-    db.execute("SELECT module_number, title FROM modules ORDER BY module_number"),
+    db.execute("SELECT module_number, title FROM modules"),
     getSetting("mentor_prompt", DEFAULT_MENTOR_PROMPT),
     getSetting("writing_samples", ""),
     getSetting("confidence_threshold", "0.70"),
@@ -152,18 +159,29 @@ export async function processMentorshipQuestion(input: ProcessQuestionInput): Pr
     ),
   ]);
 
-  const moduleTitles = modulesRes.rows.map((r) =>
+  const moduleTitles = sortModules(modulesRes.rows as any[]).map((r) =>
     moduleLabel({ module_number: r.module_number === null ? null : Number(r.module_number), module_title: String(r.title) })!
   );
 
   // 1. Understand the question (resolve follow-ups, intent, semantic search queries)
   const analysis = await analyzeQuestion({ question: input.question, history, moduleTitles });
 
-  // 2. Retrieve course material
+  // 2. Retrieve course material.
+  // "Overview of the course / of Module 3" can't be answered from a few search hits, so those
+  // questions get every requested module's lesson summaries instead.
+  // "…and the others / the rest / all modules / whole course" always means the whole course,
+  // whatever the analysis model decided (it sometimes narrows it to the one module named).
+  if (analysis.scope === "module_overview" && WHOLE_COURSE_RE.test(`${input.question} ${analysis.standalone_question}`)) {
+    analysis.scope = "course_overview";
+  }
+  const overview = analysis.intent === "course_question" && analysis.scope !== "specific";
+  const overviewData = overview
+    ? await buildOverviewSources(analysis.scope === "module_overview" ? analysis.module_numbers : null, OVERVIEW_BUDGET_CHARS)
+    : null;
   const retrieved =
     analysis.intent === "small_talk"
       ? []
-      : await searchKnowledgeBase([input.question, analysis.standalone_question, ...analysis.search_queries], 6);
+      : await searchKnowledgeBase([input.question, analysis.standalone_question, ...analysis.search_queries], overview ? 3 : 6);
 
   // Saved FAQ answers are tied to one student's case. Drop any FAQ about a specific
   // place/name the student never mentioned, so e.g. a Miami licensing answer is never
@@ -175,7 +193,7 @@ export async function processMentorshipQuestion(input: ProcessQuestionInput): Pr
     return specifics.every((t) => conversationText.includes(t.toLowerCase()));
   });
 
-  const sources = results.map((r) => {
+  const searchSources = results.map((r) => {
     const mod = moduleLabel(r);
     const isFaq = r.document_title.startsWith("FAQ:");
     const where = isFaq
@@ -187,9 +205,10 @@ export async function processMentorshipQuestion(input: ProcessQuestionInput): Pr
       content: r.content,
     };
   });
+  const sources = overviewData ? [...overviewData.sources, ...searchSources] : searchSources;
 
   // 3. Answer in the mentor's voice
-  const result = await generateMentorshipAnswer({
+  const answerParams = {
     question: input.question,
     standaloneQuestion: analysis.standalone_question,
     intent: analysis.intent,
@@ -211,7 +230,14 @@ export async function processMentorshipQuestion(input: ProcessQuestionInput): Pr
       .map((r) => r.answer),
     confidenceThreshold: parseFloat(thresholdStr) || 0.7,
     studentName: input.userName,
-  });
+    overview,
+  };
+  let result = await generateMentorshipAnswer(answerParams);
+  // A whole-course overview can exceed Groq's per-request size limit on the free tier: retry smaller.
+  if (overview && /answer generation error/i.test(result.flag_reason || "") && /413|too large|tokens per minute|context/i.test(result.flag_reason || "")) {
+    const smaller = await buildOverviewSources(analysis.scope === "module_overview" ? analysis.module_numbers : null, OVERVIEW_BUDGET_CHARS / 2);
+    result = await generateMentorshipAnswer({ ...answerParams, sources: [...smaller.sources, ...searchSources] });
+  }
 
   // 4. Record
   const questionId = "q_" + crypto.randomUUID();
@@ -236,7 +262,7 @@ export async function processMentorshipQuestion(input: ProcessQuestionInput): Pr
       analysis.intent,
       input.source || "message",
       // Every document the model saw for this answer, so it can be forgotten if one is removed.
-      JSON.stringify(Array.from(new Set(results.map((r) => r.document_id)))),
+      JSON.stringify(Array.from(new Set([...results.map((r) => r.document_id), ...(overviewData?.documentIds || [])]))),
     ],
   });
 
@@ -268,7 +294,8 @@ export async function processMentorshipQuestion(input: ProcessQuestionInput): Pr
   }
 
   let message = result.answer;
-  if (result.referenced_modules.length) {
+  // An overview already names every module; a footer listing them all again is just noise.
+  if (result.referenced_modules.length && !overview) {
     message += `\n\n-# 📚 ${result.referenced_modules.join(" • ")}`;
   }
 

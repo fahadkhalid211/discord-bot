@@ -701,7 +701,9 @@ async function runOneDriveJob(job: DriveImportJob) {
     console.log(`[gdrive] ${job.fileName}: ${entries.length} sections indexed`);
   } catch (err: any) {
     console.error(`[gdrive] ${job.fileName} failed:`, err);
-    await setDocumentError(job.documentId, err);
+    // Recording the error can fail too (e.g. the document was deleted meanwhile); never let that
+    // escape — an unhandled rejection here would stop the queue or even the whole server.
+    await setDocumentError(job.documentId, err).catch((e) => console.error(`[gdrive] could not record error:`, e));
   } finally {
     if (tempPath) {
       fs.rm(tempPath, { force: true }, () => {});
@@ -718,7 +720,11 @@ async function drainDriveQueue() {
     while (queue.jobs.length > 0 && !queue.cancelled) {
       const next = queue.jobs.shift()!;
       queue.activeId = next.documentId;
-      await runOneDriveJob(next);
+      try {
+        await runOneDriveJob(next);
+      } catch (err) {
+        console.error(`[gdrive] job ${next.documentId} crashed:`, err); // keep draining the rest
+      }
       queue.activeId = null;
     }
   } finally {
@@ -823,7 +829,7 @@ export async function enqueueDriveImports(params: {
   }
 
   if (modulesCreated > 0) await bumpKbVersion();
-  if (queuedCount > 0) void drainDriveQueue();
+  if (queuedCount > 0) void drainDriveQueue().catch((e) => console.error("[gdrive] queue failed:", e));
 
   return { queuedCount, skippedCount, modulesCreated };
 }
@@ -861,6 +867,6 @@ export async function retryDriveDocument(documentId: string) {
     moduleId: row.module_id ? String(row.module_id) : null,
   });
 
-  void drainDriveQueue();
+  void drainDriveQueue().catch((e) => console.error("[gdrive] queue failed:", e));
   return { success: true };
 }

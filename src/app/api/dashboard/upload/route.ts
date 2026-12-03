@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { initDb } from "@/lib/db";
-import { createDocument, fileTypeFor, processUploadedFile, setDocumentProgress } from "@/lib/ingestion";
-import { enqueueJob } from "@/lib/jobQueue";
+import { getDb, initDb } from "@/lib/db";
+import { createDocument, fileTypeFor } from "@/lib/ingestion";
+import { enqueueUploadProcessing } from "@/lib/recovery";
 import {
   CHUNK_SIZE,
   abortUploadSession,
@@ -36,13 +36,9 @@ export async function POST(req: NextRequest) {
       const s = getUploadSession(String(body.uploadId || ""));
       const filePath = finishUploadSession(s);
       const documentId = await createDocument({ moduleId: s.moduleId, title: s.title, fileName: s.fileName, fileType: fileTypeFor(s.ext) });
-      enqueueJob({
-        id: documentId,
-        run: () => processUploadedFile(documentId, filePath, s.fileName, s.moduleId, s.title),
-        onPosition: (ahead) => {
-          if (ahead > 0) void setDocumentProgress(documentId, `Queued — ${ahead} file${ahead === 1 ? "" : "s"} ahead`).catch(() => {});
-        },
-      });
+      // Remember where the file is, so processing can resume after a server restart.
+      await getDb().execute({ sql: "UPDATE documents SET upload_path = ? WHERE id = ?", args: [filePath, documentId] });
+      enqueueUploadProcessing(documentId, filePath, s.fileName, s.moduleId, s.title);
       return NextResponse.json({ success: true, documentId, title: s.title });
     }
 

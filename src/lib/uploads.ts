@@ -28,6 +28,13 @@ export function uploadDir() {
   return dir;
 }
 
+/** Finished uploads waiting for processing. Kept apart so stale-upload cleanup never touches them. */
+export function readyDir() {
+  const dir = path.join(uploadDir(), "ready");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 const ID_RE = /^[0-9a-f-]{36}$/;
 const metaPath = (id: string) => path.join(uploadDir(), `${id}.json`);
 export const dataPath = (s: Pick<UploadSession, "id" | "ext">) => path.join(uploadDir(), `${s.id}.${s.ext}`);
@@ -36,14 +43,15 @@ export function maxUploadBytes() {
   return Number(process.env.MAX_UPLOAD_MB || 4096) * 1024 * 1024;
 }
 
-/** Remove abandoned uploads (browser closed mid-upload) older than a day. */
+/** Remove abandoned uploads (browser closed mid-upload) older than a day. Finished files in ready/ are left alone. */
 export function cleanupStaleUploads(maxAgeMs = 24 * 3600 * 1000) {
   const dir = uploadDir();
   const now = Date.now();
   for (const f of fs.readdirSync(dir)) {
     const p = path.join(dir, f);
     try {
-      if (now - fs.statSync(p).mtimeMs > maxAgeMs) fs.rmSync(p, { force: true });
+      const st = fs.statSync(p);
+      if (st.isFile() && now - st.mtimeMs > maxAgeMs) fs.rmSync(p, { force: true });
     } catch {}
   }
 }
@@ -99,13 +107,18 @@ export async function writeChunk(session: UploadSession, index: number, data: Bu
   }
 }
 
-/** Verify the assembled file and hand its path over; the session metadata is removed. */
+/**
+ * Verify the assembled file and move it to ready/, where it waits for processing (and survives
+ * a server restart when UPLOAD_TMP_DIR is on a persistent volume). Returns its new path.
+ */
 export function finishUploadSession(session: UploadSession): string {
   const file = dataPath(session);
   const actual = fs.statSync(file).size;
   if (actual !== session.size) throw new Error(`Upload incomplete: received ${actual} of ${session.size} bytes.`);
+  const ready = path.join(readyDir(), path.basename(file));
+  fs.renameSync(file, ready);
   fs.rmSync(metaPath(session.id), { force: true });
-  return file;
+  return ready;
 }
 
 export function abortUploadSession(id: string) {

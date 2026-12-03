@@ -6,6 +6,7 @@ import { spawn } from "child_process";
 import mammoth from "mammoth";
 import JSZip from "jszip";
 import { getDb, bumpKbVersion } from "./db";
+import { kickSummaries } from "./summaries";
 import { transcribeMediaFile, formatSeconds, findFfmpeg } from "./transcription";
 import { chatCompletion, MODELS, parseJsonLoose } from "./groq";
 
@@ -328,7 +329,8 @@ export async function replaceChunks(documentId: string, moduleId: string | null,
   const chars = entries.reduce((n, e) => n + e.content.length, 0);
   // content_updated_at: answers built from the old text of this document stop being reused.
   stmts.push({
-    sql: "UPDATE documents SET char_count = ?, module_id = ?, content_updated_at = datetime('now') WHERE id = ?",
+    // summary = NULL: the old summary described the old text; kickSummaries() writes a new one.
+    sql: "UPDATE documents SET char_count = ?, module_id = ?, content_updated_at = datetime('now'), summary = NULL WHERE id = ?",
     args: [chars, moduleId, documentId],
   });
   await db.batch(stmts, "write");
@@ -374,11 +376,15 @@ export async function finalizeDocumentChunks(
   const hints = process.env.DISABLE_SEARCH_HINTS === "true" ? undefined : await generateSearchHints(entries, title, progress);
   await replaceChunks(documentId, moduleId, entries, hints);
   await getDb().execute({ sql: "UPDATE documents SET status = 'ready', progress = NULL, error = NULL WHERE id = ?", args: [documentId] });
+  kickSummaries();
 }
 
 /** Background job: extract → AI search hints → store. Deletes the temp file when done. */
 export async function processUploadedFile(documentId: string, tempPath: string, fileName: string, moduleId: string | null, title: string) {
   try {
+    // Deleted while it waited in the queue: don't spend time (and Groq quota) transcribing it.
+    const exists = await getDb().execute({ sql: "SELECT id FROM documents WHERE id = ?", args: [documentId] });
+    if (!exists.rows.length) return;
     const progress = (m: string) => void setDocumentProgress(documentId, m).catch(() => {});
     progress("Extracting content…");
     const entries = await extractFile(tempPath, fileName, progress);
@@ -386,9 +392,12 @@ export async function processUploadedFile(documentId: string, tempPath: string, 
     console.log(`[ingest] ${fileName}: ${entries.length} sections indexed`);
   } catch (err: any) {
     console.error(`[ingest] ${fileName} failed:`, err);
-    await setDocumentError(documentId, err);
+    await setDocumentError(documentId, err).catch((e) => console.error("[ingest] could not record error:", e));
   } finally {
     fs.rm(tempPath, { force: true }, () => {});
+    await getDb()
+      .execute({ sql: "UPDATE documents SET upload_path = NULL WHERE id = ?", args: [documentId] })
+      .catch(() => {});
   }
 }
 
@@ -406,5 +415,6 @@ export async function ingestText(params: { moduleId: string | null; title: strin
   const hints = process.env.DISABLE_SEARCH_HINTS === "true" ? undefined : await generateSearchHints(entries, params.title);
   await replaceChunks(id, params.moduleId, entries, hints);
   await getDb().execute({ sql: "UPDATE documents SET status = 'ready', progress = NULL WHERE id = ?", args: [id] });
+  kickSummaries();
   return { documentId: id, chunkCount: entries.length };
 }

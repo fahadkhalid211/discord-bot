@@ -1,12 +1,16 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, initDb, bumpKbVersion } from "@/lib/db";
+import { numberFromTitle, sortModules } from "@/lib/moduleOrder";
 
 export const dynamic = "force-dynamic";
 
 function toNum(v: any): number | null {
   return v === undefined || v === null || v === "" || isNaN(Number(v)) ? null : Number(v);
 }
+
+/** Number field, or the number in a title like "Module 3 – Pricing" when the field is left empty. */
+const numberFor = (module_number: any, title: any) => toNum(module_number) ?? numberFromTitle(title);
 
 export async function GET() {
   await initDb();
@@ -15,9 +19,8 @@ export async function GET() {
            (SELECT COUNT(*) FROM documents d WHERE d.module_id = m.id) AS document_count,
            (SELECT COUNT(*) FROM chunks c WHERE c.module_id = m.id) AS chunk_count
     FROM modules m
-    ORDER BY m.module_number IS NULL, m.module_number ASC, m.created_at ASC
   `);
-  return NextResponse.json(rows.rows);
+  return NextResponse.json(sortModules(rows.rows as any[]));
 }
 
 export async function POST(req: NextRequest) {
@@ -27,7 +30,7 @@ export async function POST(req: NextRequest) {
   const id = "mod_" + crypto.randomUUID();
   await getDb().execute({
     sql: "INSERT INTO modules (id, module_number, title, description) VALUES (?, ?, ?, ?)",
-    args: [id, toNum(module_number), String(title).trim(), description || null],
+    args: [id, numberFor(module_number, title), String(title).trim(), description || null],
   });
   await bumpKbVersion();
   return NextResponse.json({ success: true, id });
@@ -39,7 +42,7 @@ export async function PATCH(req: NextRequest) {
   if (!id || !String(title || "").trim()) return NextResponse.json({ error: "id and title are required" }, { status: 400 });
   await getDb().execute({
     sql: "UPDATE modules SET title = ?, module_number = ?, description = ? WHERE id = ?",
-    args: [String(title).trim(), toNum(module_number), description || null, id],
+    args: [String(title).trim(), numberFor(module_number, title), description || null, id],
   });
   await bumpKbVersion();
   return NextResponse.json({ success: true });

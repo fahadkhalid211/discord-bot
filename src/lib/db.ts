@@ -1,4 +1,5 @@
 import { createClient, Client } from "@libsql/client";
+import { numberFromTitle } from "./moduleOrder";
 
 let dbInstance: Client | null = null;
 let initPromise: Promise<void> | null = null;
@@ -127,6 +128,15 @@ async function runInit() {
   await addColumnIfMissing(db, "questions", "source_document_ids", "TEXT"); // JSON array
   await addColumnIfMissing(db, "documents", "content_updated_at", "DATETIME");
   await addColumnIfMissing(db, "mentor_reviews", "faq_document_id", "TEXT");
+  await addColumnIfMissing(db, "documents", "upload_path", "TEXT"); // uploaded file waiting to be processed
+
+  // Modules created with "Module 3" in the title but no number: fill the number in, so they sort
+  // in course order and the bot names them correctly.
+  const unnumbered = await db.execute("SELECT id, title FROM modules WHERE module_number IS NULL");
+  for (const m of unnumbered.rows) {
+    const n = numberFromTitle(m.title);
+    if (n !== null) await db.execute({ sql: "UPDATE modules SET module_number = ? WHERE id = ?", args: [n, String(m.id)] });
+  }
 
   await db.batch(
     [

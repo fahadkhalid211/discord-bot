@@ -18,6 +18,9 @@ services:
       HOSTNAME: "0.0.0.0"
       DATABASE_URL: ${DOCKER_DATABASE_URL:-file:/app/data/mentor.db}
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      # Keep uploads on the data volume so files waiting in the processing queue survive
+      # restarts and redeploys (they are resumed on startup, then deleted once processed).
+      UPLOAD_TMP_DIR: /app/data/uploads
     ports:
       - "${PORT:-3000}:3000"
     volumes:
