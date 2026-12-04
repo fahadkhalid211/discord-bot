@@ -24,12 +24,13 @@ export default function SettingsTab({ settings, reload }: { settings: any; reloa
   };
 
   const cfg = settings?.config || {};
-  const checks: Array<[string, boolean, string]> = [
+  // Member role is optional: empty means everyone in the server can ask, which is a valid setup.
+  const checks: Array<[string, boolean, string, string?]> = [
     ["Groq API key", cfg.groq, "GROQ_API_KEY"],
     ["Discord bot token", cfg.botToken, "DISCORD_BOT_TOKEN"],
     ["Q&A channel", cfg.qaChannel, "DISCORD_QA_CHANNEL_ID"],
     ["Review channel", cfg.reviewChannel, "DISCORD_REVIEW_CHANNEL_ID"],
-    ["Member role", cfg.menteeRole, "DISCORD_MENTEE_ROLE_ID"],
+    ["Member role", true, "DISCORD_MENTEE_ROLE_ID", cfg.menteeRole ? "Only members with this role can ask" : "Not set: everyone in the server can ask"],
   ];
 
   return (
@@ -74,13 +75,16 @@ export default function SettingsTab({ settings, reload }: { settings: any; reloa
 
         <Section title="Connection status" description="Read from the server's .env file.">
           <ul className="divide-y divide-line rounded-md border border-line">
-            {checks.map(([label, ok, env]) => (
+            {checks.map(([label, ok, env, note]) => (
               <li key={env} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
                 <span className="flex items-center gap-2.5">
                   <span className={cx("w-5 h-5 rounded-full flex items-center justify-center", ok ? "bg-ok/15 text-ok" : "bg-raised text-subtle")}>
                     {ok ? <Check className="w-3 h-3" /> : <Minus className="w-3 h-3" />}
                   </span>
-                  <span className={ok ? "text-fg" : "text-muted"}>{label}</span>
+                  <span className={ok ? "text-fg" : "text-muted"}>
+                    {label}
+                    {note && <span className="block text-xs text-subtle">{note}</span>}
+                  </span>
                 </span>
                 <code className="text-xs font-mono text-subtle truncate">{env}</code>
               </li>
