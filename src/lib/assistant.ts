@@ -309,9 +309,15 @@ export async function processMentorshipQuestion(input: ProcessQuestionInput): Pr
   };
 }
 
-/** Link the Discord message the bot sent to the question (used for older reaction-based ratings). */
-export async function attachBotMessage(questionId: string, messageId: string) {
-  await getDb().execute({ sql: "UPDATE questions SET bot_message_id = ? WHERE id = ?", args: [messageId, questionId] });
+/**
+ * Link the Discord messages the bot sent to the question: the last one for older reaction-based
+ * ratings, and all of them (with their channel) so an admin can edit the answer later.
+ */
+export async function attachBotMessage(questionId: string, messageId: string, all?: Array<{ c: string; m: string }>) {
+  await getDb().execute({
+    sql: "UPDATE questions SET bot_message_id = ?, bot_messages = COALESCE(?, bot_messages) WHERE id = ?",
+    args: [messageId, all?.length ? JSON.stringify(all) : null, questionId],
+  });
 }
 
 export type FeedbackResult =

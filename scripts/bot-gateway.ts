@@ -123,13 +123,15 @@ async function describeImages(message: Message): Promise<string> {
 async function sendAnswer(channel: TextBasedChannel, text: string, questionId?: string, replyTo?: Message) {
   const parts = splitDiscordMessage(text);
   let last: Message | null = null;
+  const sent: Array<{ c: string; m: string }> = [];
   for (let i = 0; i < parts.length; i++) {
     const isLast = i === parts.length - 1;
     const payload: any = { content: parts[i], allowedMentions: { parse: [] as never[], repliedUser: true } };
     if (isLast && questionId && feedbackButtons) payload.components = [feedbackRow(questionId)];
     last = i === 0 && replyTo ? await replyTo.reply(payload) : await (channel as any).send(payload);
+    if (last) sent.push({ c: last.channelId, m: last.id });
   }
-  if (last && questionId) await attachBotMessage(questionId, last.id).catch(() => {});
+  if (last && questionId) await attachBotMessage(questionId, last.id, sent).catch(() => {});
 }
 
 async function onFeedbackButton(interaction: any) {
@@ -309,12 +311,14 @@ client.on(Events.InteractionCreate, async (interaction) => {
       allowedMentions: { parse: [] },
       components: parts.length === 1 ? buttons : [],
     });
+    const sent = [{ c: reply.channelId, m: reply.id }];
     for (let i = 1; i < parts.length; i++) {
-      await interaction.followUp({ content: parts[i], allowedMentions: { parse: [] }, components: i === parts.length - 1 ? buttons : [] });
+      const f = await interaction.followUp({ content: parts[i], allowedMentions: { parse: [] }, components: i === parts.length - 1 ? buttons : [] });
+      sent.push({ c: f.channelId, m: f.id });
     }
 
     if (result.questionId) {
-      await attachBotMessage(result.questionId, reply.id).catch(() => {});
+      await attachBotMessage(result.questionId, reply.id, sent).catch(() => {});
       // Open a thread on the answer so the student can ask follow-ups naturally.
       if (!inThread && channel?.type === ChannelType.GuildText) {
         const thread = await reply.startThread({ name: question.slice(0, 90), autoArchiveDuration: ThreadAutoArchiveDuration.OneDay }).catch(() => null);

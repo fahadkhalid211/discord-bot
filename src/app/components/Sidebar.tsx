@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect } from "react";
-import { LayoutDashboard, Library, Inbox, MessageSquareText, SlidersHorizontal, LogOut, RefreshCw, X, Upload, BookOpen } from "lucide-react";
+import { LayoutDashboard, Library, Inbox, MessageSquareText, SlidersHorizontal, LogOut, RefreshCw, X, Upload, BookOpen, MessagesSquare } from "lucide-react";
 import { cx, ProgressBar } from "./ui";
 import { uploadSummary, useUploads } from "./uploadStore";
 import { formatBytes } from "./Uploader";
 
-export type Tab = "overview" | "knowledge" | "flagged" | "playground" | "settings" | "guide";
+export type Tab = "overview" | "knowledge" | "flagged" | "answers" | "playground" | "settings" | "guide";
 
 export const NAV: Array<{ group: string; items: Array<{ id: Tab; label: string; icon: any }> }> = [
   {
@@ -14,6 +14,7 @@ export const NAV: Array<{ group: string; items: Array<{ id: Tab; label: string; 
     items: [
       { id: "overview", label: "Overview", icon: LayoutDashboard },
       { id: "flagged", label: "Review queue", icon: Inbox },
+      { id: "answers", label: "Sent answers", icon: MessagesSquare },
       { id: "knowledge", label: "Knowledge base", icon: Library },
     ],
   },

@@ -128,6 +128,11 @@ async function runInit() {
   await addColumnIfMissing(db, "questions", "source_document_ids", "TEXT"); // JSON array
   await addColumnIfMissing(db, "documents", "content_updated_at", "DATETIME");
   await addColumnIfMissing(db, "mentor_reviews", "faq_document_id", "TEXT");
+  // Every Discord message an answer was sent as ([{c: channelId, m: messageId}]), so admins can edit it later.
+  await addColumnIfMissing(db, "questions", "bot_messages", "TEXT");
+  await addColumnIfMissing(db, "questions", "answer_edited_at", "DATETIME");
+  await addColumnIfMissing(db, "mentor_reviews", "discord_messages", "TEXT");
+  await addColumnIfMissing(db, "mentor_reviews", "answer_edited_at", "DATETIME");
   await addColumnIfMissing(db, "documents", "upload_path", "TEXT"); // uploaded file waiting to be processed
 
   // Modules created with "Module 3" in the title but no number: fill the number in, so they sort

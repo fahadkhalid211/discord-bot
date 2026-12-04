@@ -12,9 +12,10 @@ import SettingsTab from "./components/SettingsTab";
 import { uploads } from "./components/uploadStore";
 import StatusBar from "./components/StatusBar";
 import GuideTab from "./components/GuideTab";
+import AnswersTab from "./components/AnswersTab";
 import Tour, { TOUR_DONE_KEY } from "./components/Tour";
 
-const TABS: Tab[] = ["overview", "knowledge", "flagged", "playground", "settings", "guide"];
+const TABS: Tab[] = ["overview", "knowledge", "flagged", "answers", "playground", "settings", "guide"];
 
 export default function DashboardPage() {
   const [tab, setTab] = useState<Tab>("overview");
@@ -149,6 +150,7 @@ export default function DashboardPage() {
           {tab === "knowledge" && <KnowledgeTab key={knowledgeKey} modules={modules} documents={documents} reload={reload} />}
           {tab === "flagged" && <ReviewTab flagged={flagged} modules={modules} reload={reload} />}
           {tab === "playground" && <PlaygroundTab />}
+          {tab === "answers" && <AnswersTab modules={modules} />}
           {tab === "guide" && <GuideTab onStartTour={() => setTouring(true)} onSelect={select} />}
           {tab === "settings" && settings &&<SettingsTab key={settings.mentor_prompt.length} settings={settings} reload={reload} />}
         </div>

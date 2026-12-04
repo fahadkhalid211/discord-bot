@@ -2,7 +2,7 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb, initDb } from "@/lib/db";
 import { ingestText } from "@/lib/ingestion";
-import { postChannelMessage } from "@/lib/discord";
+import { postChannelMessages } from "@/lib/discord";
 
 export const dynamic = "force-dynamic";
 
@@ -62,7 +62,12 @@ export async function POST(req: NextRequest) {
   const isPlayground = q.source === "playground" || String(q.thread_id || "").startsWith("playground:");
   const target = q.thread_id ? String(q.thread_id) : q.channel_id ? String(q.channel_id) : null;
   if (newStatus === "resolved" && postToDiscord !== false && target && !isPlayground) {
-    posted = await postChannelMessage(target, `<@${q.user_id}> following up on your question:\n\n${answer}`, String(q.user_id));
+    const r = await postChannelMessages(target, `<@${q.user_id}> following up on your question:\n\n${answer}`, String(q.user_id));
+    posted = r.ok;
+    // Remember the messages so this reply can be edited later from "Sent answers".
+    if (r.messages.length) {
+      await db.execute({ sql: "UPDATE mentor_reviews SET discord_messages = ? WHERE question_id = ?", args: [JSON.stringify(r.messages), questionId] });
+    }
   }
 
   let faqDocumentId: string | null = null;

@@ -62,9 +62,16 @@ export async function followupInteractionMessage(applicationId: string, token: s
 
 /** Post a plain message to any channel/thread via REST (used by the dashboard when a mentor answers). */
 export async function postChannelMessage(channelId: string, content: string, mentionUserId?: string) {
+  return (await postChannelMessages(channelId, content, mentionUserId)).ok;
+}
+
+export type SentMessage = { c: string; m: string };
+
+/** Like postChannelMessage, but also returns the ids of the messages it sent (so they can be edited). */
+export async function postChannelMessages(channelId: string, content: string, mentionUserId?: string) {
   const botToken = process.env.DISCORD_BOT_TOKEN;
-  if (!botToken || !channelId) return false;
-  let ok = true;
+  const messages: SentMessage[] = [];
+  if (!botToken || !channelId) return { ok: false, messages };
   for (const part of splitDiscordMessage(content)) {
     const res = await fetch(`https://discord.com/api/v10/channels/${channelId}/messages`, {
       method: "POST",
@@ -75,12 +82,55 @@ export async function postChannelMessage(channelId: string, content: string, men
       }),
     });
     if (!res.ok) {
-      ok = false;
       console.error(`postChannelMessage failed: ${res.status} ${await res.text()}`);
-      break;
+      return { ok: false, messages };
+    }
+    const body = await res.json().catch(() => null);
+    if (body?.id) messages.push({ c: channelId, m: String(body.id) });
+  }
+  return { ok: true, messages };
+}
+
+/**
+ * Replace the text of messages the bot already sent. The new text is split the same way; extra old
+ * parts are deleted, and if the new text needs more parts they're posted after the last one.
+ * Buttons on the messages are left as they are. Returns the messages that now hold the text.
+ */
+export async function editSentMessages(existing: SentMessage[], content: string, mentionUserId?: string) {
+  const botToken = process.env.DISCORD_BOT_TOKEN;
+  if (!botToken) return { ok: false, error: "DISCORD_BOT_TOKEN is not set", messages: existing };
+  if (!existing.length) return { ok: false, error: "No Discord message is linked to this answer", messages: existing };
+  const headers = { Authorization: `Bot ${botToken}`, "Content-Type": "application/json" };
+  const parts = splitDiscordMessage(content);
+  const kept: SentMessage[] = [];
+
+  for (let i = 0; i < existing.length; i++) {
+    const { c, m } = existing[i];
+    if (i < parts.length) {
+      const res = await fetch(`https://discord.com/api/v10/channels/${c}/messages/${m}`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ content: parts[i], allowed_mentions: mentionUserId ? { users: [mentionUserId] } : { parse: [] } }),
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        console.error(`editSentMessages failed: ${res.status} ${text}`);
+        const reason =
+          res.status === 404 ? "The message was deleted in Discord" : res.status === 403 ? "The bot no longer has access to that channel" : `Discord returned ${res.status}`;
+        return { ok: false, error: reason, messages: existing };
+      }
+      kept.push({ c, m });
+    } else {
+      await fetch(`https://discord.com/api/v10/channels/${c}/messages/${m}`, { method: "DELETE", headers }).catch(() => {});
     }
   }
-  return ok;
+  if (parts.length > existing.length) {
+    const rest = parts.slice(existing.length).join("\n");
+    const posted = await postChannelMessages(existing[existing.length - 1].c, rest, mentionUserId);
+    kept.push(...posted.messages);
+    if (!posted.ok) return { ok: false, error: "Edited, but the extra text could not be posted", messages: kept };
+  }
+  return { ok: true, error: null, messages: kept };
 }
 
 export async function sendMentorReviewAlert(params: {

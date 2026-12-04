@@ -59,6 +59,12 @@ const STEPS: Step[] = [
     body: "Questions the bot wasn't sure about, or that a student marked as not helpful. Write the right answer, and it goes to the student and can be saved so the bot gets it right next time.",
   },
   {
+    tab: "answers",
+    target: "nav-answers",
+    title: "Sent answers",
+    body: "Every answer that went to students. If one was wrong, edit it here and the message in Discord is updated.",
+  },
+  {
     tab: "playground",
     target: "nav-playground",
     title: "Test bot",

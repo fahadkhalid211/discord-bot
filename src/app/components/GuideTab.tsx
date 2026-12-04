@@ -77,6 +77,22 @@ const SECTIONS: Array<{ id: string; title: string; body: React.ReactNode }> = [
     ),
   },
   {
+    id: "corrections",
+    title: "Fixing an answer that was already sent",
+    body: (
+      <>
+        <ol>
+          <li>Open <b>Sent answers</b> and find the question (search by words or the student&apos;s name).</li>
+          <li>Click <b>Edit</b> next to the bot&apos;s answer, or next to your own reply.</li>
+          <li>Change the text and click <b>Update in Discord</b>. The student&apos;s message is replaced and Discord marks it as edited.</li>
+        </ol>
+        <p>The bot also uses the corrected answer for follow-ups in that thread. Tick <b>Also save to the knowledge base</b> so it answers the same question correctly for everyone.</p>
+        <p>Editing doesn&apos;t notify the student. If the correction matters, add a short message in their thread too.</p>
+        <p>Answers sent before this feature was added can be edited if they were a single message. Long ones that were split into several messages can&apos;t.</p>
+      </>
+    ),
+  },
+  {
     id: "voice",
     title: "Voice & settings",
     body: (
