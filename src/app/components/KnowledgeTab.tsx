@@ -141,7 +141,7 @@ export default function KnowledgeTab({ modules: rawModules, documents, reload }:
         description={`${documents.length} files · ${modules.length} modules`}
         actions={
           <>
-            <button onClick={() => setNoteForm({ title: "", text: "", moduleId: targetModuleId })} className="btn-secondary">
+            <button data-tour="note" onClick={() => setNoteForm({ title: "", text: "", moduleId: targetModuleId })} className="btn-secondary">
               <NotebookPen className="w-4 h-4" strokeWidth={1.75} /> Write note
             </button>
           </>
@@ -150,7 +150,7 @@ export default function KnowledgeTab({ modules: rawModules, documents, reload }:
 
       <div className="grid grid-cols-1 lg:grid-cols-[232px_minmax(0,1fr)] gap-6 lg:gap-8">
         {/* Module list (desktop) */}
-        <nav aria-label="Modules" className="hidden lg:block">
+        <nav aria-label="Modules" data-tour="modules" className="hidden lg:block">
           <div className="sticky top-6 max-h-[calc(100dvh-3rem)] overflow-y-auto -mx-2 px-2">
             <ul className="space-y-px">
               <NavRow id="all" label="All content" count={documents.length} />
@@ -182,7 +182,7 @@ export default function KnowledgeTab({ modules: rawModules, documents, reload }:
 
         <div className="min-w-0 space-y-5">
           {/* Module picker (mobile) */}
-          <div className="lg:hidden flex items-center gap-2">
+          <div data-tour="modules" className="lg:hidden flex items-center gap-2">
             <select aria-label="Show module" value={sel} onChange={(e) => select(e.target.value)} className="field">
               <option value="all">All content ({documents.length})</option>
               <option value="none">General ({counts.general})</option>
@@ -213,7 +213,9 @@ export default function KnowledgeTab({ modules: rawModules, documents, reload }:
             )}
           </div>
 
-          <Uploader moduleId={targetModuleId} targetLabel={targetLabel} show={sel === "all" ? "all" : sel === "none" ? "" : sel} />
+          <div data-tour="upload">
+            <Uploader moduleId={targetModuleId} targetLabel={targetLabel} show={sel === "all" ? "all" : sel === "none" ? "" : sel} />
+          </div>
 
           {shown.length ? (
             <ul className="border-t border-line divide-y divide-line">

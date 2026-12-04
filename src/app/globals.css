@@ -88,6 +88,43 @@ input[type="range"] {
   .section-desc {
     @apply text-xs text-subtle mt-0.5;
   }
+  /* Admin guide text */
+  .guide-prose {
+    @apply text-[13px] leading-relaxed text-muted;
+  }
+  .guide-prose p + p,
+  .guide-prose ol + p,
+  .guide-prose ul + p,
+  .guide-prose p + ul {
+    @apply mt-3;
+  }
+  .guide-prose ol {
+    @apply list-decimal pl-5 space-y-1.5;
+  }
+  .guide-prose ul {
+    @apply list-disc pl-5 space-y-1.5;
+  }
+  .guide-prose li::marker {
+    @apply text-subtle;
+  }
+  .guide-prose b {
+    @apply font-medium text-fg;
+  }
+  .guide-prose code {
+    @apply font-mono text-xs text-fg bg-raised px-1 py-0.5 rounded;
+  }
+  .guide-prose pre {
+    @apply font-mono text-xs text-fg bg-raised border border-line rounded-md px-3 py-2.5 my-3 overflow-x-auto whitespace-pre;
+  }
+  .guide-prose dt {
+    @apply font-medium text-fg;
+  }
+  .guide-prose dt:not(:first-child) {
+    @apply mt-4;
+  }
+  .guide-prose dd {
+    @apply mt-1;
+  }
 }
 
 @keyframes indeterminate {

@@ -11,8 +11,10 @@ import PlaygroundTab from "./components/PlaygroundTab";
 import SettingsTab from "./components/SettingsTab";
 import { uploads } from "./components/uploadStore";
 import StatusBar from "./components/StatusBar";
+import GuideTab from "./components/GuideTab";
+import Tour, { TOUR_DONE_KEY } from "./components/Tour";
 
-const TABS: Tab[] = ["overview", "knowledge", "flagged", "playground", "settings"];
+const TABS: Tab[] = ["overview", "knowledge", "flagged", "playground", "settings", "guide"];
 
 export default function DashboardPage() {
   const [tab, setTab] = useState<Tab>("overview");
@@ -25,9 +27,15 @@ export default function DashboardPage() {
   const [settings, setSettings] = useState<any>(null);
   const [loading, setLoading] = useState(false);
 
+  const [touring, setTouring] = useState(false);
+
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab") as Tab | null;
     if (t && TABS.includes(t)) setTab(t);
+    // First visit on this browser: start the tour.
+    try {
+      if (!localStorage.getItem(TOUR_DONE_KEY)) setTouring(true);
+    } catch {}
   }, []);
 
   const select = (t: Tab) => {
@@ -93,6 +101,7 @@ export default function DashboardPage() {
   };
 
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+  const closeTour = useCallback(() => setTouring(false), []);
 
   const logout = async () => {
     await fetch("/api/auth", { method: "DELETE" });
@@ -140,9 +149,12 @@ export default function DashboardPage() {
           {tab === "knowledge" && <KnowledgeTab key={knowledgeKey} modules={modules} documents={documents} reload={reload} />}
           {tab === "flagged" && <ReviewTab flagged={flagged} modules={modules} reload={reload} />}
           {tab === "playground" && <PlaygroundTab />}
-          {tab === "settings" && settings && <SettingsTab key={settings.mentor_prompt.length} settings={settings} reload={reload} />}
+          {tab === "guide" && <GuideTab onStartTour={() => setTouring(true)} onSelect={select} />}
+          {tab === "settings" && settings &&<SettingsTab key={settings.mentor_prompt.length} settings={settings} reload={reload} />}
         </div>
       </main>
+
+      <Tour open={touring} onClose={closeTour} onTab={select} />
     </div>
   );
 }

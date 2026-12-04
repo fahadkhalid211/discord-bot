@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect } from "react";
-import { LayoutDashboard, Library, Inbox, MessageSquareText, SlidersHorizontal, LogOut, RefreshCw, X, Upload } from "lucide-react";
+import { LayoutDashboard, Library, Inbox, MessageSquareText, SlidersHorizontal, LogOut, RefreshCw, X, Upload, BookOpen } from "lucide-react";
 import { cx, ProgressBar } from "./ui";
 import { uploadSummary, useUploads } from "./uploadStore";
 import { formatBytes } from "./Uploader";
 
-export type Tab = "overview" | "knowledge" | "flagged" | "playground" | "settings";
+export type Tab = "overview" | "knowledge" | "flagged" | "playground" | "settings" | "guide";
 
 export const NAV: Array<{ group: string; items: Array<{ id: Tab; label: string; icon: any }> }> = [
   {
@@ -23,6 +23,10 @@ export const NAV: Array<{ group: string; items: Array<{ id: Tab; label: string; 
       { id: "playground", label: "Test bot", icon: MessageSquareText },
       { id: "settings", label: "Voice & settings", icon: SlidersHorizontal },
     ],
+  },
+  {
+    group: "Help",
+    items: [{ id: "guide", label: "Admin guide", icon: BookOpen }],
   },
 ];
 
@@ -86,6 +90,7 @@ function NavContent({ tab, onSelect, pending, onRefresh, refreshing, onLogout }:
                 return (
                   <li key={id}>
                     <button
+                      data-tour={`nav-${id}`}
                       onClick={() => onSelect(id)}
                       aria-current={active ? "page" : undefined}
                       className={cx(
