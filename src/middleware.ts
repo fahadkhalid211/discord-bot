@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/auth";
 
-// Everything is behind the admin login except the login page/API and the Discord webhook.
-const PUBLIC_PATHS = ["/login", "/api/auth", "/api/interactions", "/api/health"];
+// Everything is behind the admin login except the login page/API, the Discord webhook and the
+// public legal pages (Discord's developer portal links to these).
+const PUBLIC_PATHS = ["/login", "/api/auth", "/api/interactions", "/api/health", "/privacy", "/terms"];
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

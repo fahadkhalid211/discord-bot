@@ -77,6 +77,10 @@ export default function LoginPage() {
             {loading ? "Signing in" : "Sign in"}
           </button>
         </form>
+        <div className="mt-8 flex justify-center gap-5 text-xs text-subtle">
+          <a href="/privacy" className="hover:text-fg">Privacy Policy</a>
+          <a href="/terms" className="hover:text-fg">Terms of Service</a>
+        </div>
       </div>
     </div>
   );
